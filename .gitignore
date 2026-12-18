@@ -3,5 +3,6 @@ dist/
 .env*
 !.env.example
 .aws-sam/
+.sam-venv/
 *.zip
 infrastructure/fixture-item.json

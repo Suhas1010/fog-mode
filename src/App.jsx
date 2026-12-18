@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import fixture from '../data/winter-demo.json';
-import {evaluateJourney} from './api';
+import {evaluateJourney, evaluationMode} from './api';
 
 const stations = {LKO:'Lucknow', CNB:'Kanpur Central', NDLS:'New Delhi'};
 const defaults = {incomingId:'FM101', onwardId:'FM202', transferMinutes:12};
@@ -63,7 +63,7 @@ export default function App() {
         </div>
           <section className="card scenarios"><h2>Try a scenario</h2><p className="muted">Each replay uses its own simulated clock.</p><div className="scenario-buttons">{Object.entries(scenarios).map(([key,label])=><button key={key} aria-pressed={scenario===key} className={scenario===key?'selected':''} onClick={()=>setScenario(key)}>{label}</button>)}</div><button className="reset" onClick={()=>{setScenario('on_time');setJourney(defaults);}}>Reset replay</button></section>
       </div>
-      <footer>Fog Mode · Winter Hacks 2026 <span>Independent simulated replay</span></footer>
+      <footer>Fog Mode · Winter Hacks 2026 <span>{evaluationMode} · Independent simulated replay</span></footer>
     </main>
   </>;
 }

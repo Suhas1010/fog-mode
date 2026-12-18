@@ -46,6 +46,7 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !Ref DemoTable
+          DYNAMODB_ENDPOINT: ''
       Policies:
         - Statement:
             - Effect: Allow
