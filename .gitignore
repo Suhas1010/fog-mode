@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.aws-sam/
+*.zip
+infrastructure/fixture-item.json

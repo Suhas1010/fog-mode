@@ -1,0 +1,20 @@
+{
+  "id": "WINTER_DEMO",
+  "services": [
+    {"id":"FM101","kind":"incoming","origin":"LKO","destination":"CNB","scheduledDeparture":"2026-12-19T16:20:00+05:30","scheduledArrival":"2026-12-19T17:35:00+05:30"},
+    {"id":"FM202","kind":"onward","origin":"CNB","destination":"NDLS","scheduledDeparture":"2026-12-19T18:00:00+05:30","scheduledArrival":"2026-12-19T22:40:00+05:30"},
+    {"id":"FM203","kind":"onward","origin":"CNB","destination":"NDLS","scheduledDeparture":"2026-12-19T18:03:00+05:30","scheduledArrival":"2026-12-19T22:58:00+05:30"},
+    {"id":"FM304","kind":"onward","origin":"CNB","destination":"NDLS","scheduledDeparture":"2026-12-19T19:10:00+05:30","scheduledArrival":"2026-12-19T23:45:00+05:30"},
+    {"id":"FM405","kind":"onward","origin":"CNB","destination":"NDLS","scheduledDeparture":"2026-12-20T00:30:00+05:30","scheduledArrival":"2026-12-20T05:20:00+05:30"}
+  ],
+  "clockByScenario": {
+    "on_time":"2026-12-19T17:30:00+05:30", "fog":"2026-12-19T17:40:00+05:30", "stale":"2026-12-19T17:56:00+05:30", "recovery":"2026-12-19T17:42:00+05:30", "next_day":"2026-12-19T23:40:00+05:30"
+  },
+  "reportsByScenario": {
+    "on_time":[{"serviceId":"FM101","observedAt":"2026-12-19T17:30:00+05:30","estimatedArrival":"2026-12-19T17:40:00+05:30"}],
+    "fog":[{"serviceId":"FM101","observedAt":"2026-12-19T17:40:00+05:30","estimatedArrival":"2026-12-19T17:53:00+05:30","reason":"Simulated fog delay"}],
+    "stale":[{"serviceId":"FM101","observedAt":"2026-12-19T17:40:00+05:30","estimatedArrival":"2026-12-19T17:53:00+05:30","reason":"Simulated fog delay"}],
+    "recovery":[{"serviceId":"FM101","observedAt":"2026-12-19T17:42:00+05:30","estimatedArrival":"2026-12-19T17:45:00+05:30"},{"serviceId":"FM202","observedAt":"2026-12-19T17:42:00+05:30","estimatedDeparture":"2026-12-19T18:08:00+05:30"}],
+    "next_day":[{"serviceId":"FM101","observedAt":"2026-12-19T23:40:00+05:30","estimatedArrival":"2026-12-19T23:58:00+05:30"},{"serviceId":"FM202","observedAt":"2026-12-19T23:40:00+05:30","departed":true}]
+  }
+}
