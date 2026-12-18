@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": ["node"],
+    "strict": false,
+    "skipLibCheck": true,
+    "noEmitOnError": true
+  },
+  "include": ["index.ts", "engine.ts", "railradar.ts", "rescue.ts", "guardian.ts", "config.ts", "watch-store.ts", "live-handler.ts"]
+}

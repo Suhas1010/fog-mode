@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import fixture from '../data/winter-demo.json';
 import {evaluateJourney, evaluationMode} from './api';
+import TravelGuardian from './TravelGuardian';
 
 const stations = {LKO:'Lucknow', CNB:'Kanpur Central', NDLS:'New Delhi'};
 const defaults = {incomingId:'FM101', onwardId:'FM202', transferMinutes:12};
@@ -27,7 +28,7 @@ function ServiceSelect({label, services, selected, onChange}) {
   return <div className="leg"><label>{label}<select value={selected} onChange={event=>onChange(event.target.value)}>{services.map(item=><option value={item.id} key={item.id}>{item.id} · {stations[item.origin]} → {stations[item.destination]}</option>)}</select></label>{service && <div className="leg-meta"><span>{format(service.scheduledDeparture,true)} departure</span><span>{format(service.scheduledArrival,true)} arrival</span></div>}</div>;
 }
 
-export default function App() {
+function Replay({onLive}:{onLive:()=>void}) {
   const [journey,setJourney] = useState(storedJourney);
   const [scenario,setScenario] = useState('on_time');
   const [result,setResult] = useState(null);
@@ -48,7 +49,7 @@ export default function App() {
   const update=(field,value)=>setJourney(previous=>({...previous,[field]:value}));
   const shown = result && !loading && !error;
   return <>
-    <header><div className="brand"><div className="logo" aria-hidden="true">≋</div><div>fog<span>mode.</span><small>CONNECTION PLANNER</small></div></div><div className="header-label"><span className="dot"/> PUBLIC REPLAY</div></header>
+    <header><div className="brand"><div className="logo" aria-hidden="true">≋</div><div>fog<span>mode.</span><small>CONNECTION PLANNER</small></div></div><nav className="mode-nav"><button onClick={onLive}>Travel Guardian</button><div className="header-label"><span className="dot"/> PUBLIC REPLAY</div></nav></header>
     <main>
       <section className="intro"><p className="eyebrow">WINTER RAIL TRAVEL</p><h1>Make the connection.</h1><p>Know how much time you have between trains, and what to do if your journey changes.</p><div className="demo-notice">Simulated winter timetable · All times IST · No live railway data</div></section>
       <div className="layout">
@@ -66,4 +67,9 @@ export default function App() {
       <footer>Fog Mode · Winter Hacks 2026 <span>{evaluationMode} · Independent simulated replay</span></footer>
     </main>
   </>;
+}
+
+export default function App() {
+  const [live,setLive]=useState(Boolean(import.meta.env.VITE_COGNITO_CLIENT_ID)||new URLSearchParams(location.search).has('watch')||new URLSearchParams(location.search).has('code'));
+  return live?<TravelGuardian onReplay={()=>setLive(false)}/>:<Replay onLive={()=>setLive(true)}/>;
 }

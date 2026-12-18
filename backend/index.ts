@@ -1,4 +1,4 @@
-import { evaluate, InputError } from './engine.mjs';
+import { evaluate, InputError } from './engine.js';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 

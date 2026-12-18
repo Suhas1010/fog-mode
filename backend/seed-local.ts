@@ -24,3 +24,18 @@ await waitUntilTableExists({client, maxWaitTime:30}, {TableName:table});
 const fixture = JSON.parse(await readFile(new URL('../data/winter-demo.json', import.meta.url)));
 await DynamoDBDocumentClient.from(client).send(new PutCommand({TableName:table, Item:fixture}));
 console.log('Seeded WINTER_DEMO into local DynamoDB.');
+
+const watchTable=process.env.WATCH_TABLE_NAME ?? 'fog-mode-watch-local';
+try {
+  await client.send(new CreateTableCommand({
+    TableName:watchTable,
+    AttributeDefinitions:[{AttributeName:'ownerId',AttributeType:'S'},{AttributeName:'activeKey',AttributeType:'S'},{AttributeName:'nextCheckAt',AttributeType:'N'}],
+    KeySchema:[{AttributeName:'ownerId',KeyType:'HASH'}],
+    GlobalSecondaryIndexes:[{IndexName:'DueIndex',KeySchema:[{AttributeName:'activeKey',KeyType:'HASH'},{AttributeName:'nextCheckAt',KeyType:'RANGE'}],Projection:{ProjectionType:'ALL'}}],
+    BillingMode:'PAY_PER_REQUEST'
+  }));
+} catch (error) {
+  if (error.name !== 'ResourceInUseException') throw error;
+}
+await waitUntilTableExists({client,maxWaitTime:30},{TableName:watchTable});
+console.log('Local Guardian watch table is ready.');

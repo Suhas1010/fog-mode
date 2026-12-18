@@ -1,12 +1,18 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Fog Mode public simulated replay integration
+Description: Fog Mode replay, authenticated live journeys, and scheduled Web Push
 
 Parameters:
   SiteOrigin:
     Type: String
     Default: http://localhost:5173
     Description: Exact HTTPS origin of the hosted site, without a trailing slash
+  RailRadarSecret:
+    Type: String
+    Description: ARN of the existing RailRadar API key secret
+  PushSecret:
+    Type: String
+    Description: ARN of the existing Web Push configuration secret
 
 Resources:
   DemoTable:
@@ -28,18 +34,79 @@ Resources:
         AllowOrigins:
           - !Ref SiteOrigin
           - http://localhost:5173
+          - http://localhost:5175
           - http://127.0.0.1:5174
-        AllowMethods: [POST, OPTIONS]
-        AllowHeaders: [content-type]
+          - http://127.0.0.1:5175
+        AllowMethods: [GET, POST, DELETE, OPTIONS]
+        AllowHeaders: [content-type, authorization]
       DefaultRouteSettings:
         ThrottlingRateLimit: 5
         ThrottlingBurstLimit: 10
+      Auth:
+        Authorizers:
+          Passenger:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${PassengerPool}'
+              audience: [!Ref PassengerClient]
+
+  PassengerPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  PassengerClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref PassengerPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs:
+        - !Sub '${SiteOrigin}/'
+        - http://localhost:5175/
+      LogoutURLs:
+        - !Sub '${SiteOrigin}/'
+        - http://localhost:5175/
+
+  PassengerDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub 'fog-mode-${AWS::AccountId}'
+      UserPoolId: !Ref PassengerPool
+
+  WatchTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: ownerId, AttributeType: S}
+        - {AttributeName: activeKey, AttributeType: S}
+        - {AttributeName: nextCheckAt, AttributeType: N}
+      KeySchema:
+        - {AttributeName: ownerId, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: DueIndex
+          KeySchema:
+            - {AttributeName: activeKey, KeyType: HASH}
+            - {AttributeName: nextCheckAt, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
 
   EvaluateFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend/
-      Handler: index.handler
+      Handler: dist/index.handler
       Runtime: nodejs22.x
       MemorySize: 128
       Timeout: 10
@@ -63,6 +130,112 @@ Resources:
             Path: /evaluate
             Method: POST
 
+  GuardianFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: dist/live-handler.handler
+      Runtime: nodejs22.x
+      MemorySize: 256
+      Timeout: 29
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DemoTable
+          WATCH_TABLE_NAME: !Ref WatchTable
+          RAILRADAR_SECRET_ID: !Ref RailRadarSecret
+          PUSH_SECRET_ID: !Ref PushSecret
+          DYNAMODB_ENDPOINT: ''
+          RAILRADAR_API_KEY: ''
+          VAPID_CONFIG: ''
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem]
+              Resource: !GetAtt WatchTable.Arn
+            - Effect: Allow
+              Action: dynamodb:GetItem
+              Resource: !GetAtt DemoTable.Arn
+              Condition:
+                ForAllValues:StringEquals:
+                  dynamodb:LeadingKeys: [WINTER_DEMO]
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: [!Ref RailRadarSecret, !Ref PushSecret]
+      Events:
+        LiveOperations:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReplayApi
+            Path: /live/{proxy+}
+            Method: POST
+            Auth: {Authorizer: Passenger}
+        ReadWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReplayApi
+            Path: /watch
+            Method: GET
+            Auth: {Authorizer: Passenger}
+        CreateWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReplayApi
+            Path: /watch
+            Method: POST
+            Auth: {Authorizer: Passenger}
+        DeleteWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReplayApi
+            Path: /watch
+            Method: DELETE
+            Auth: {Authorizer: Passenger}
+        WatchAction:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ReplayApi
+            Path: /watch/{proxy+}
+            Method: POST
+            Auth: {Authorizer: Passenger}
+
+  MonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: dist/live-handler.monitor
+      Runtime: nodejs22.x
+      MemorySize: 256
+      Timeout: 120
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DemoTable
+          WATCH_TABLE_NAME: !Ref WatchTable
+          RAILRADAR_SECRET_ID: !Ref RailRadarSecret
+          PUSH_SECRET_ID: !Ref PushSecret
+          DYNAMODB_ENDPOINT: ''
+          RAILRADAR_API_KEY: ''
+          VAPID_CONFIG: ''
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt WatchTable.Arn
+            - Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub '${WatchTable.Arn}/index/DueIndex'
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: [!Ref RailRadarSecret, !Ref PushSecret]
+      Events:
+        Check:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(5 minutes)
+            FlexibleTimeWindow: {Mode: 'OFF'}
+            RetryPolicy:
+              MaximumRetryAttempts: 2
+              MaximumEventAgeInSeconds: 300
+
 Outputs:
   ApiUrl:
     Value: !Sub 'https://${ReplayApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
@@ -70,3 +243,7 @@ Outputs:
     Value: !Ref DemoTable
   Region:
     Value: !Ref AWS::Region
+  CognitoClientId:
+    Value: !Ref PassengerClient
+  CognitoDomain:
+    Value: !Sub 'https://${PassengerDomain}.auth.${AWS::Region}.amazoncognito.com'

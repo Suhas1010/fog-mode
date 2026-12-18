@@ -3,7 +3,24 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": {"dev": "vite", "dev:sam": "vite --mode sam", "build": "vite build", "preview": "vite preview", "test": "node --test"},
-  "dependencies": {"react": "^19.1.0", "react-dom": "^19.1.0"},
-  "devDependencies": {"vite": "^7.0.0"}
+  "scripts": {
+    "dev": "vite",
+    "dev:sam": "vite --mode sam",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "tsx --test backend/engine.test.ts backend/rescue.test.ts backend/guardian.test.ts",
+    "build:backend": "tsc -p backend/tsconfig.json"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^7.0.0"
+  }
 }
