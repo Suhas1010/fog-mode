@@ -35,7 +35,7 @@ export async function finishSignIn() {
   if(!response.ok||!data.access_token) throw new Error('Sign-in was unsuccessful.');
   sessionStorage.setItem(tokenKey,JSON.stringify({...data,expiresAt:Date.now()+data.expires_in*1000}));
   sessionStorage.removeItem(pkceKey);
-  history.replaceState(null,'','/?watch=1');
+  history.replaceState(null,'','/');
   return true;
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {findLiveRescue, rankRescueOptions} from './rescue.js';
-import {normalizeRailRadarAlternatives, normalizeRailRadarRun, normalizeReliability} from './railradar.js';
+import {normalizeRailRadarAlternatives, normalizeRailRadarRun, normalizeReliability, normalizeStationSearch, normalizeTrainSearch, normalizeDirectTrain, stationSearchQuery, createRailRadarClient} from './railradar.js';
 
 const date='2026-12-19';
 const at=time=>`${date}T${time}:00+05:30`;
@@ -70,4 +70,35 @@ test('historical averages preserve zero and distinguish absent samples',()=>{
   assert.equal(result.incoming.sampleCount,20);
   assert.equal(result.onward.averageDepartureDelayMinutes,null);
   assert.equal(result.onward.sampleCount,null);
+});
+
+test('station and train lookup preserve provider identities while excluding inactive stations',()=>{
+  assert.equal(stationSearchQuery('  New   Delhi '),'new delhi');
+  assert.equal(stationSearchQuery('Gulbarga'),'kalaburagi');
+  assert.deepEqual(normalizeStationSearch({data:[{code:'NDLS',name:'New Delhi',city:'Delhi',isActive:true},{code:'OLD',name:'Closed station',isActive:false}]}),[{code:'NDLS',name:'New Delhi',city:'Delhi'}]);
+  assert.deepEqual(normalizeTrainSearch({data:[{number:'12345',name:'Test express',source:'NDLS',sourceName:'New Delhi',dest:'PNBE',destName:'Patna Jn',runDays:['mon']}]}),[{number:'12345',name:'Test express',source:'NDLS',sourceName:'New Delhi',destination:'PNBE',destinationName:'Patna Jn',runDays:['mon']}]);
+});
+
+test('city journey search sends date at boarding station and retains actual train service dates and terminal codes',async()=>{
+  const departed={train:{number:'12345',name:'Test city departure'},from:{code:'ANVT',name:'Anand Vihar Terminal',day:2,sequence:2,departure:'21:50'},to:{code:'PNBE',name:'Patna Jn',day:3,sequence:5,arrival:'07:10'},live:{type:'departed',startDate:'2026-12-18'}};
+  const calls=[];
+  const envelope={success:true,data:{trains:[departed]}};
+  const client=createRailRadarClient('test-key',{fetcher:async (url)=>{calls.push(url);return new Response(JSON.stringify(envelope),{status:200});}});
+  const response=await client.searchJourney('NDLS','PNBE',date,true);
+  const trains=normalizeRailRadarAlternatives(response,date,true);
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/date=2026-12-19&live=true&byCity=true$/);
+  assert.equal(trains[0].origin,'ANVT');
+  assert.equal(trains[0].date,'2026-12-18');
+  assert.equal(trains[0].liveStatus,'departed');
+  assert.equal(trains[0].scheduledArrival,'2026-12-20T07:10:00+05:30');
+  assert.equal(normalizeRailRadarAlternatives(response,date).length,0);
+});
+
+test('direct status selects ordered requested halts and retains live provenance',()=>{
+  const result=normalizeDirectTrain(incoming,'12345',date,'LKO','ON');
+  assert.equal(result.originStop.code,'LKO');
+  assert.equal(result.destinationStop.arrival,at('17:05'));
+  assert.equal(result.observedAt,at('16:51'));
+  assert.throws(()=>normalizeDirectTrain(incoming,'12345',date,'CNB','LKO'));
 });

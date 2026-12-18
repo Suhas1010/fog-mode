@@ -84,10 +84,48 @@ export function createRailRadarClient(apiKey, {fetcher = fetch, cacheMs = 120_00
   return {
     liveTrain:(number, date) => get(`/trains/${encodeURIComponent(number)}/live?date=${date}&haltsOnly=true`),
     alternatives:(from, to, date) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=true`),
+    searchStations:(query:string) => get(`/lookup/search/stations?q=${encodeURIComponent(query)}&limit=30`),
+    searchTrains:(query:string) => get(`/lookup/search/trains?q=${encodeURIComponent(query)}&limit=12`),
+    searchJourney:(from:string,to:string,date:string,byCity:boolean) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=true&byCity=${byCity}`),
     stationBoard:(station: string) => get(`/stations/${encodeURIComponent(station)}/live?hours=4`),
     reliability:request => get('/journeys/overlay',{pairs:[{train:request.incomingNumber,station:request.interchange},{train:request.onwardNumber,station:request.interchange}]}),
     get remaining() { return remaining; }
   };
+}
+
+export function searchQuery(value:unknown):string {
+  if(typeof value!=='string' || value.trim().length<2 || value.trim().length>100) throw new InputError('Enter at least two characters to search.');
+  return value.trim().replace(/\s+/g,' ').toLowerCase();
+}
+
+export function stationSearchQuery(value:unknown):string {
+  const query=searchQuery(value);
+  if (['bangalore','bangaluru','bengalore'].includes(query)) return 'bengaluru';
+  if (['gulbarga','kalburgi'].includes(query)) return 'kalaburagi';
+  return query;
+}
+
+export function normalizedStationCode(value:unknown):string {
+  if(typeof value!=='string' || !/^[a-z0-9]{1,10}$/i.test(value.trim())) throw new InputError('Select a valid railway station.');
+  return value.trim().toUpperCase();
+}
+
+export function normalizeStationSearch(envelope) {
+  if(!Array.isArray(envelope.data)) throw new ProviderError('RailRadar returned an incomplete station search.');
+  return envelope.data.filter(station=>station.isActive!==false && typeof station.code==='string' && typeof station.name==='string').map(station=>({code:station.code,name:station.name,city:station.city??null}));
+}
+
+export function normalizeTrainSearch(envelope) {
+  if(!Array.isArray(envelope.data)) throw new ProviderError('RailRadar returned an incomplete train search.');
+  return envelope.data.filter(train=>typeof train.number==='string' && typeof train.name==='string').map(train=>({number:train.number,name:train.name,source:train.source??null,sourceName:train.sourceName??null,destination:train.dest??null,destinationName:train.destName??train.destination??null,runDays:Array.isArray(train.runDays)?train.runDays:[]}));
+}
+
+export function normalizeDirectTrain(envelope, number:string,date:string,origin?:string,destination?:string) {
+  const run=normalizeRailRadarRun(envelope,number,date);
+  const originStop=origin ? run.stops.find(stop=>stop.code===origin) : run.stops[0];
+  const destinationStop=destination ? run.stops.find(stop=>stop.code===destination && (!originStop || stop.sequence>originStop.sequence)) : run.stops.at(-1);
+  if(!originStop || !destinationStop || originStop.sequence>=destinationStop.sequence) throw new InputError('The chosen train does not serve those stations in that order.');
+  return {...run,source:'RailRadar',origin:originStop.code,destination:destinationStop.code,originStop,destinationStop};
 }
 
 export function normalizeReliability(envelope, request) {
@@ -130,10 +168,10 @@ export function normalizeRailRadarRun(envelope, expectedNumber, expectedDate) {
   };
 }
 
-export function normalizeRailRadarAlternatives(envelope, date) {
+export function normalizeRailRadarAlternatives(envelope, date, includeInactive=false) {
   return (envelope.data.trains ?? []).flatMap(item => {
     const from = item.from, to = item.to, live = item.live ?? {};
-    if (!from || !to || !item.train?.number || from.sequence >= to.sequence || !Number.isInteger(from.day) || !Number.isInteger(to.day) || ['cancelled','departed','not-running'].includes(live.type)) return [];
+    if (!from || !to || !item.train?.number || from.sequence >= to.sequence || !Number.isInteger(from.day) || !Number.isInteger(to.day) || (!includeInactive && ['cancelled','departed','not-running'].includes(live.type))) return [];
     const departure = scheduledTime(date, from.departure);
     const arrival = scheduledTime(addDays(date, to.day - from.day), to.arrival);
     if (!departure || !arrival || Date.parse(arrival) <= Date.parse(departure)) return [];
@@ -143,8 +181,9 @@ export function normalizeRailRadarAlternatives(envelope, date) {
       ? new Date(Date.parse(departure)+live.delayMinutes*MINUTE).toISOString() : null;
     return [{
       id:`${item.train.number}@${startDate}`, number:String(item.train.number), name:item.train.name,
-      origin:from.code, destination:to.code, departure:providerDeparture ?? delayDerived ?? departure,
-      scheduledDeparture:departure, arrival, date:startDate, departureEstimated:Boolean(providerDeparture), departureProvenance:providerDeparture?'provider-estimated':delayDerived?'delay-derived':'scheduled',
+      origin:from.code, originName:from.name??from.code, destination:to.code, destinationName:to.name??to.code, departure:providerDeparture ?? delayDerived ?? departure,
+      scheduledDeparture:departure, scheduledArrival:arrival, arrival, date:startDate, departureEstimated:Boolean(providerDeparture), departureProvenance:providerDeparture?'provider-estimated':delayDerived?'delay-derived':'scheduled',
+      delayMinutes:Number.isFinite(live.delayMinutes)?live.delayMinutes:null,
       seatAvailability:'unknown', liveStatus:live.type ?? 'scheduled'
     }];
   });

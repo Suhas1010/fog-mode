@@ -1,5 +1,5 @@
 import { InputError } from './engine.js';
-import { ProviderError, normalizeStationBoard, validateLiveRequest, normalizeReliability } from './railradar.js';
+import { ProviderError, normalizeStationBoard, validateLiveRequest, normalizeReliability, searchQuery, stationSearchQuery, normalizedStationCode, normalizeStationSearch, normalizeTrainSearch, normalizeRailRadarAlternatives, normalizeDirectTrain, validDate } from './railradar.js';
 import { findLiveRescue } from './rescue.js';
 import { railRadar, vapid } from './config.js';
 import { validatePushSubscription } from './guardian.js';
@@ -25,6 +25,28 @@ export async function handler(event) {
     if(route==='/live/reliability' && method==='POST') {
       const request=validateLiveRequest(body);
       return response(200,normalizeReliability(await (await railRadar()).reliability(request), request));
+    }
+    if(route==='/live/stations' && method==='POST') {
+      const q=stationSearchQuery(body.q);
+      return response(200,{stations:normalizeStationSearch(await (await railRadar()).searchStations(q))});
+    }
+    if(route==='/live/trains' && method==='POST') {
+      const q=searchQuery(body.q);
+      return response(200,{trains:normalizeTrainSearch(await (await railRadar()).searchTrains(q))});
+    }
+    if(route==='/live/search' && method==='POST') {
+      const origin=normalizedStationCode(body.origin), destination=normalizedStationCode(body.destination);
+      if(origin===destination) throw new InputError('Select two different stations.');
+      if(!validDate(body.date)) throw new InputError('Select a valid travel date.');
+      const byCity=body.byCity===true;
+      const result=await (await railRadar()).searchJourney(origin,destination,body.date,byCity);
+      const trains=normalizeRailRadarAlternatives(result,body.date,true).filter(train=>byCity || (train.origin===origin && train.destination===destination)).sort((a,b)=>Date.parse(a.scheduledDeparture)-Date.parse(b.scheduledDeparture));
+      return response(200,{trains});
+    }
+    if(route==='/live/train' && method==='POST') {
+      if(typeof body.number!=='string' || !/^\d{5,6}$/.test(body.number) || !validDate(body.date)) throw new InputError('Select a valid train number and origin date.');
+      const origin=body.origin?normalizedStationCode(body.origin):undefined, destination=body.destination?normalizedStationCode(body.destination):undefined;
+      return response(200,normalizeDirectTrain(await (await railRadar()).liveTrain(body.number,body.date),body.number,body.date,origin,destination));
     }
     if(route==='/live/board' && method==='POST') {
       if(typeof body.station!=='string'||!/^[A-Z0-9]{2,10}$/.test(body.station)) throw new InputError('Enter a valid station code.');
