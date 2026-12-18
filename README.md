@@ -105,3 +105,9 @@ Build using `npm.cmd run build` and publish the contents of `dist/` to Amplify H
 Open the hosted site on a supported phone or computer and sign in. Save a live journey or create a private notification rehearsal. Install the web app from your browser where supported. On iOS 16.4 or later, use Safari’s Share menu and Add to Home Screen. Open Fog Mode from the home screen, enable mobile notifications, and allow permission. Use Send test alert to verify the device subscription. The notification rehearsal can then simulate fog risk and recovery without relying on a live train event.
 
 The monitor checks due journeys every five minutes, records changes and sends alerts to connected devices. Notification delivery depends on the device’s browser, permissions, connectivity, and operating system. The watch can be paused, removed, or have its notifications disabled from the app.
+
+## Staging verification
+
+The hackathon staging app is available at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/). On December 18, 2026, the AWS stack completed its update and Amplify published the production build. The app, manifest, service worker and mobile icon returned HTTP 200. The deployed Lambda successfully retrieved a RailRadar station board, evaluated a live connection, returned historical reliability samples, and created a simulated risk alert in a private notification rehearsal. Physical-device push delivery requires the mobile test above.
+
+Staging is running on an active AWS Free account plan. AWS automatically expires the Free plan after six months or when its credits run out. Keep the account on the Free plan and monitor the remaining credits in the AWS Billing and Cost Management console. See [AWS Free plan details](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html).
