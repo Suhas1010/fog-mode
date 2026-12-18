@@ -20,7 +20,9 @@ Install [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/l
 
 ```powershell
 npm.cmd ci
-npm.cmd ci --prefix backend
+cd backend
+npm.cmd ci
+cd ..
 docker compose -f infrastructure/compose.yaml up -d
 node backend/seed-local.mjs
 cd infrastructure
@@ -28,6 +30,8 @@ sam validate
 sam build
 sam local start-api --docker-network fog-mode-local --env-vars local-env.json --region us-east-1
 ```
+
+If SAM was installed in this project's `.sam-venv` on Windows, use `..\.sam-venv\Scripts\sam.exe` in place of `sam` in commands run inside `infrastructure`.
 
 In a separate terminal, from the repository root:
 
@@ -38,6 +42,8 @@ npm.cmd run dev:sam
 The Vite page now routes requests through SAM's local HTTP API to the Lambda handler, which reads the seeded timetable from DynamoDB Local. These components run on your machine and require no AWS account credentials. The data is held in memory and is reseeded when the DynamoDB container restarts.
 
 With the API running, execute `node infrastructure/smoke-local.mjs` from the repository root to verify the expected results and request validation over HTTP.
+
+The local integration has been verified on Windows with SAM CLI 1.175.0 and the Node.js 22 Lambda runtime. The SAM template passes lint validation and builds successfully. The HTTP smoke test checks all five expected responses. The fog scenario returns a five-minute shortfall and the FM304 backup from the DynamoDB Local fixture.
 
 To verify the Lambda separately, run the following from `infrastructure` while the DynamoDB container is running:
 
