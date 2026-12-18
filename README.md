@@ -1,91 +1,107 @@
 # Fog Mode
 
-Fog Mode helps passengers decide whether they can make a winter rail connection with their own walking time. The first milestone uses an entirely simulated Lucknow → Kanpur Central → New Delhi timetable and independent replay clocks.
+Fog Mode helps rail passengers protect their connection in uncertain travel conditions. Travel Guardian estimates transfer feasibility from RailRadar observations, finds alternative trains, and monitors a saved journey in the background. A progressive web app can deliver Web Push alerts to a passenger’s phone when a connection changes. A separate winter replay demonstrates the decision engine using a fictional timetable.
 
 ## Run locally
 
-Install Node.js 22 LTS. From the project folder on Windows:
+Install Node.js 22 LTS. From the project folder in PowerShell, run the following commands.
 
 ```powershell
-npm.cmd install
+npm.cmd ci
+npm.cmd --prefix backend ci
 npm.cmd test
 npm.cmd run dev
 ```
 
-Open the address printed by Vite. To create the static hosting build, run `npm.cmd run build`.
-
-## Run the AWS SAM integration locally
-
-Install [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), Node.js 22 LTS and Docker Desktop. Start Docker Desktop and run these commands from the repository root:
-
-```powershell
-npm.cmd ci
-cd backend
-npm.cmd ci
-cd ..
-docker compose -f infrastructure/compose.yaml up -d
-node backend/seed-local.mjs
-cd infrastructure
-sam validate
-sam build
-sam local start-api --docker-network fog-mode-local --env-vars local-env.json --region us-east-1
-```
-
-If SAM was installed in this project's `.sam-venv` on Windows, use `..\.sam-venv\Scripts\sam.exe` in place of `sam` in commands run inside `infrastructure`.
-
-In a separate terminal, from the repository root:
-
-```powershell
-npm.cmd run dev:sam
-```
-
-The Vite page now routes requests through SAM's local HTTP API to the Lambda handler, which reads the seeded timetable from DynamoDB Local. These components run on your machine and require no AWS account credentials. The data is held in memory and is reseeded when the DynamoDB container restarts.
-
-With the API running, execute `node infrastructure/smoke-local.mjs` from the repository root to verify the expected results and request validation over HTTP.
-
-The local integration has been verified on Windows with SAM CLI 1.175.0 and the Node.js 22 Lambda runtime. The SAM template passes lint validation and builds successfully. The HTTP smoke test checks all five expected responses. The fog scenario returns a five-minute shortfall and the FM304 backup from the DynamoDB Local fixture.
-
-To verify the Lambda separately, run the following from `infrastructure` while the DynamoDB container is running:
-
-```powershell
-sam local invoke EvaluateFunction --docker-network fog-mode-local --env-vars local-env.json --event fog-event.json --region us-east-1
-```
-
-Expect `marginMinutes` of `-5` and backup `FM304`. To stop the integration, stop the two terminal servers with Ctrl+C, then run `docker compose -f infrastructure/compose.yaml down` from the repository root.
+Open the address printed by Vite. The browser replay requires no credentials. `npm.cmd run build` type-checks the frontend and builds the static site. `npm.cmd run build:backend` compiles the TypeScript Lambda sources to `backend/dist`.
 
 ## Replay
 
-- On time: 17:40 ETA, 18:00 departure and 12-minute walk leave eight minutes.
-- Fog delay: the new 17:53 ETA leaves the passenger five minutes short. FM203 at 18:03 is too early and FM304 at 19:10 is the earliest feasible later option.
-- Stale update: the last report is 16 minutes old. The backup remains provisional.
-- Recovery: the incoming arrival improves and the onward departure moves later.
-- Next-day backup: the connection is confirmed departed and the alternative crosses midnight.
+- On time — 17:40 ETA, 18:00 departure and 12-minute walk leave eight minutes.
+- Fog delay — the new 17:53 ETA leaves the passenger five minutes short. FM203 at 18:03 is too early and FM304 at 19:10 is the earliest feasible later option.
+- Stale update — the last report is 16 minutes old. The backup remains provisional.
+- Recovery — the incoming arrival improves and the onward departure moves later.
+- Next-day backup — the connection is confirmed departed and the alternative crosses midnight.
 
-The form stores service selections and walking time in browser storage. Replay scenarios are independent per page. The fixture is fictional and contains no actual train observations or seat availability.
+Replay scenarios have independent clocks and use fictional train observations. Live journeys use provider estimates and may include unknown, outdated or unavailable observations. Alternative services are advisory and their seat availability is not verified.
 
-## Architecture and first AWS integration
+## Run the AWS SAM integration locally
 
-React calls the same `backend/engine.mjs` decision function locally that the Lambda handler invokes. The public endpoint reads the `WINTER_DEMO` item from DynamoDB. The endpoint only accepts known fixture services, whole transfer minutes and scenario names. The planned full release adds authenticated passenger watches, authorized provider observations and notifications.
-
-To connect the frontend to the deployed HTTP endpoint, copy `.env.example` to `.env.local` and configure `VITE_API_URL` with its public invoke URL. Do not put credentials in frontend environment variables.
-
-The first AWS integration uses `backend/index.mjs` and `data/winter-demo.json`. Follow the PRD sections 8–10 for the console deployment. Current AWS account access and rail data provider access are pending. Hosted URL and verified delivery receipt are pending deployment.
-
-The version-controlled public replay stack in `infrastructure/template.yaml` also supports deployment with AWS SAM after account setup and an authorized AWS CLI profile. Use separate staging and production stack names.
+Install [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) and Docker Desktop. Start Docker Desktop and run these commands from the repository root.
 
 ```powershell
+npm.cmd run build:backend
+docker compose -f infrastructure/compose.yaml up -d
+npx.cmd tsx backend/seed-local.ts
 cd infrastructure
-aws sts get-caller-identity
-sam validate
+sam validate --lint --region ap-southeast-2
 sam build
-sam deploy --guided
+sam local start-api --docker-network fog-mode-local --env-vars local-env.json --region ap-southeast-2 --parameter-overrides RailRadarSecret=arn:aws:secretsmanager:ap-southeast-2:000000000000:secret:local-replay PushSecret=arn:aws:secretsmanager:ap-southeast-2:000000000000:secret:local-push
 ```
 
-Choose `fog-mode-staging` as the stack name and `ap-south-1` if available. Review the generated change set. Read the `ApiUrl` and `TableName` stack outputs, then seed the table with the fixture from PowerShell:
+If SAM is installed in this project’s `.sam-venv` on Windows, use `..\.sam-venv\Scripts\sam.exe` in place of `sam` from `infrastructure`. The local DynamoDB seed creates both the fictional timetable and a watch table with the same secondary index as the hosted stack. The command passes placeholder secret ARNs to satisfy the template parameters during replay.
+
+In a separate terminal, from the repository root, run these commands.
 
 ```powershell
-node fixture-item.mjs | Set-Content -Encoding utf8 fixture-item.json
-aws dynamodb put-item --table-name YOUR_TABLE_NAME --item file://fixture-item.json --region ap-south-1
+npm.cmd run dev:sam
+npx.cmd tsx infrastructure/smoke-local.ts
 ```
 
-Use the stack's region if different. Set the API URL in `.env.local`, build the frontend and upload the contents of `dist/` to Amplify Hosting. Update `SiteOrigin` in the SAM deployment to the actual Amplify HTTPS origin. The public stack is prepared for staging validation, which requires AWS access. The PRD's private journey infrastructure will be added in a later milestone.
+Run the smoke test in a separate terminal once SAM’s HTTP server is listening. The Vite application sends replay requests to SAM, which invokes the evaluator Lambda and reads the timetable from DynamoDB Local. The HTTP smoke test checks all five expected responses including the five-minute shortfall and FM304 backup. The local replay needs no AWS account. The live service requires configured RailRadar credentials, Web Push keys and the hosted Cognito sign-in flow.
+
+Stop the servers with Ctrl+C and run `docker compose -f infrastructure/compose.yaml down` from the repository root when finished.
+
+## AWS architecture
+
+| Service | Responsibility |
+| --- | --- |
+| Amplify Hosting | TypeScript/React progressive web app over HTTPS |
+| Cognito user pool | Email sign-in using an OAuth authorization code with PKCE |
+| API Gateway HTTP API | Public `/evaluate` and JWT-protected live journey and watch endpoints |
+| Lambda | Replay evaluation, live rescue, station board, reliability and watch operations |
+| DynamoDB | Demo timetable and private, expiring journey watches indexed by next check time |
+| EventBridge Scheduler | Invokes the monitor Lambda every five minutes to check due live journeys |
+| Secrets Manager | RailRadar API credentials and Web Push VAPID settings |
+| Web Push | Opt-in mobile and desktop browser notifications |
+
+Private watches are keyed by the authenticated Cognito user. Lambda access is scoped to the specific tables, due index, and existing secrets. The public replay Lambda can read only the `WINTER_DEMO` fixture. The scheduled monitor queries the due-watch index instead of scanning the watch table.
+
+## Deploy to AWS
+
+Use an authorized AWS CLI profile and create two Secrets Manager secrets in your deployment region before deploying. The RailRadar secret contains the raw API key and the Web Push secret contains the VAPID configuration JSON with `subject`, `publicKey` and `privateKey`. Supply their ARNs as CloudFormation parameters. The actual values are retrieved server-side by Lambda.
+
+From the repository root, build the TypeScript backend and SAM project.
+
+```powershell
+npm.cmd ci
+npm.cmd --prefix backend ci
+npm.cmd run build:backend
+cd infrastructure
+sam validate --lint --region ap-southeast-2
+sam build
+sam deploy --guided --region ap-southeast-2 --parameter-overrides SiteOrigin=https://demo.djrdxmb87nyao.amplifyapp.com RailRadarSecret=YOUR_RAILRADAR_SECRET_ARN PushSecret=YOUR_PUSH_SECRET_ARN
+```
+
+Choose `fog-mode-staging` as the stack name. Review the change set before deployment. To seed the hosted replay, use the `TableName` output of the stack. From the repository root in PowerShell 7:
+
+```powershell
+npx.cmd tsx infrastructure/fixture-item.ts | Set-Content -Encoding utf8NoBOM infrastructure/fixture-item.json
+aws dynamodb put-item --table-name YOUR_TABLE_NAME --item file://infrastructure/fixture-item.json --region ap-southeast-2
+```
+
+Use the stack’s `ApiUrl`, `CognitoDomain` and `CognitoClientId` outputs to configure `.env.local` before building the static frontend.
+
+```dotenv
+VITE_API_URL=YOUR_API_URL
+VITE_COGNITO_DOMAIN=YOUR_COGNITO_DOMAIN
+VITE_COGNITO_CLIENT_ID=YOUR_COGNITO_CLIENT_ID
+```
+
+Build using `npm.cmd run build` and publish the contents of `dist/` to Amplify Hosting. The staging site uses `https://demo.djrdxmb87nyao.amplifyapp.com`. Deployments to other origins must update the SAM `SiteOrigin` parameter to match the frontend URL exactly. API keys and private VAPID keys belong in Secrets Manager and must never be included in frontend builds.
+
+## Mobile notifications
+
+Open the hosted site on a supported phone or computer and sign in. Save a live journey or create a private notification rehearsal. Install the web app from your browser where supported. On iOS 16.4 or later, use Safari’s Share menu and Add to Home Screen. Open Fog Mode from the home screen, enable mobile notifications, and allow permission. Use Send test alert to verify the device subscription. The notification rehearsal can then simulate fog risk and recovery without relying on a live train event.
+
+The monitor checks due journeys every five minutes, records changes and sends alerts to connected devices. Notification delivery depends on the device’s browser, permissions, connectivity, and operating system. The watch can be paused, removed, or have its notifications disabled from the app.

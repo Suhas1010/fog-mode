@@ -2,5 +2,15 @@
   "EvaluateFunction": {
     "TABLE_NAME": "fog-mode-local",
     "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
+  },
+  "GuardianFunction": {
+    "TABLE_NAME": "fog-mode-local",
+    "WATCH_TABLE_NAME": "fog-mode-watch-local",
+    "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
+  },
+  "MonitorFunction": {
+    "TABLE_NAME": "fog-mode-local",
+    "WATCH_TABLE_NAME": "fog-mode-watch-local",
+    "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
   }
 }

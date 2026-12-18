@@ -1,11 +1,14 @@
 {
-  "name":"fog-mode-evaluator",
-  "version":"0.1.0",
-  "private":true,
-  "type":"module",
-  "files":["index.mjs","engine.mjs"],
-  "dependencies":{
-    "@aws-sdk/client-dynamodb":"^3.0.0",
-    "@aws-sdk/lib-dynamodb":"^3.0.0"
+  "name": "fog-mode-evaluator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["dist"],
+  "scripts": {"build":"tsc -p tsconfig.json", "prepack":"npm run build"},
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/client-secrets-manager": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.0.0",
+    "web-push": "^4.0.0"
   }
 }

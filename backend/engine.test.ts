@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {evaluate, InputError} from './engine.mjs';
+import {evaluate, InputError} from './engine.js';
 
 const fixture = JSON.parse(await readFile(new URL('../data/winter-demo.json',import.meta.url)));
 const input = {incomingId:'FM101',onwardId:'FM202',transferMinutes:12,scenario:'fog'};

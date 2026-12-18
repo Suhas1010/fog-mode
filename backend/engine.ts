@@ -46,5 +46,5 @@ export function evaluate(fixture, input) {
     backup = {serviceId: service.id, origin: service.origin, destination: service.destination, departure, additionalWaitMinutes: (instant(departure) - instant(onwardDeparture)) / MINUTE, provisional: Boolean(stale || !eta || status === 'cancelled')};
     break;
   }
-  return {status, incomingId, onwardId, marginMinutes: margin, transferMinutes, incomingEta: eta, earliestPlatformArrival: platform === null ? null : dated(platform), onwardDeparture, departureEstimated: Boolean(estimatedDeparture), observedAt: first?.observedAt ?? null, reportAgeMinutes: age, onwardObservedAt: second?.observedAt ?? null, onwardReportAgeMinutes: onwardAge, backup, skipped, clock, source:'Simulated update', reason:first?.reason ?? null, simulated:true};
+  return {status, incomingId, onwardId, marginMinutes: margin, transferMinutes, incomingEta: eta, earliestPlatformArrival: platform === null ? null : dated(platform), onwardDeparture, departureEstimated: Boolean(estimatedDeparture), observedAt: first?.observedAt ?? null, reportAgeMinutes: age, onwardObservedAt: second?.observedAt ?? null, onwardReportAgeMinutes: onwardAge, backup, skipped, clock, source:fixture.source ?? 'Simulated update', reason:first?.reason ?? null, simulated:fixture.simulated !== false};
 }
