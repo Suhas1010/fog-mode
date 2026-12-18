@@ -1,0 +1,6 @@
+{
+  "EvaluateFunction": {
+    "TABLE_NAME": "fog-mode-local",
+    "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
+  }
+}

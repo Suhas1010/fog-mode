@@ -2,7 +2,10 @@ import { evaluate, InputError } from './engine.mjs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 
-const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const localConfig = process.env.AWS_SAM_LOCAL === 'true' && process.env.DYNAMODB_ENDPOINT
+  ? {endpoint:process.env.DYNAMODB_ENDPOINT, region:'us-east-1', credentials:{accessKeyId:'local', secretAccessKey:'local'}}
+  : {};
+const db = DynamoDBDocumentClient.from(new DynamoDBClient(localConfig));
 const response = (statusCode, data) => ({statusCode, headers:{'content-type':'application/json'}, body:JSON.stringify(data)});
 
 export async function handler(event) {

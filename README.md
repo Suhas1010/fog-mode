@@ -14,6 +14,39 @@ npm.cmd run dev
 
 Open the address printed by Vite. To create the static hosting build, run `npm.cmd run build`.
 
+## Run the AWS SAM integration locally
+
+Install [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), Node.js 22 LTS and Docker Desktop. Start Docker Desktop and run these commands from the repository root:
+
+```powershell
+npm.cmd ci
+npm.cmd ci --prefix backend
+docker compose -f infrastructure/compose.yaml up -d
+node backend/seed-local.mjs
+cd infrastructure
+sam validate
+sam build
+sam local start-api --docker-network fog-mode-local --env-vars local-env.json --region us-east-1
+```
+
+In a separate terminal, from the repository root:
+
+```powershell
+npm.cmd run dev:sam
+```
+
+The Vite page now routes requests through SAM's local HTTP API to the Lambda handler, which reads the seeded timetable from DynamoDB Local. These components run on your machine and require no AWS account credentials. The data is held in memory and is reseeded when the DynamoDB container restarts.
+
+With the API running, execute `node infrastructure/smoke-local.mjs` from the repository root to verify the expected results and request validation over HTTP.
+
+To verify the Lambda separately, run the following from `infrastructure` while the DynamoDB container is running:
+
+```powershell
+sam local invoke EvaluateFunction --docker-network fog-mode-local --env-vars local-env.json --event fog-event.json --region us-east-1
+```
+
+Expect `marginMinutes` of `-5` and backup `FM304`. To stop the integration, stop the two terminal servers with Ctrl+C, then run `docker compose -f infrastructure/compose.yaml down` from the repository root.
+
 ## Replay
 
 - On time: 17:40 ETA, 18:00 departure and 12-minute walk leave eight minutes.
