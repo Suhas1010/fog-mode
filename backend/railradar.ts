@@ -100,7 +100,8 @@ export function createRailRadarClient(apiKey, {fetcher = fetch, cacheMs = 120_00
     alternatives:(from, to, date) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=true`),
     searchStations:(query:string) => get(`/lookup/search/stations?q=${encodeURIComponent(query)}&limit=30`),
     searchTrains:(query:string) => get(`/lookup/search/trains?q=${encodeURIComponent(query)}&limit=12`),
-    searchJourney:(from:string,to:string,date:string,byCity:boolean) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=true&byCity=${byCity}`),
+    searchJourney:(from:string,to:string,date:string,byCity:boolean,live=date<=istDate(new Date().toISOString())) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=${live}&byCity=${byCity}`),
+    planJourney:(from:string,to:string,date:string,byCity:boolean) => get('/journeys/plan',{stops:[{station:from},{station:to}],date,byCity,maxTransfers:1}),
     stationBoard:(station: string) => get(`/stations/${encodeURIComponent(station)}/live?hours=4`),
     reliability:request => get('/journeys/overlay',{pairs:[{train:request.incomingNumber,station:request.interchange},{train:request.onwardNumber,station:request.interchange}]}),
     get remaining() { return remaining; }

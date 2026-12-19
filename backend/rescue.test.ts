@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {findLiveRescue, rankRescueOptions} from './rescue.js';
 import {normalizeRailRadarAlternatives, normalizeRailRadarRun, normalizeReliability, normalizeStationSearch, normalizeTrainSearch, normalizeDirectTrain, stationSearchQuery, createRailRadarClient, TrainNotRunningError} from './railradar.js';
+import {connectionOptions, rankGuideOptions, validateGuideRequest, geminiDecision, eligibleGuideOptions} from './guide.js';
 
 const date='2026-12-19';
 const at=time=>`${date}T${time}:00+05:30`;
@@ -84,7 +85,7 @@ test('city journey search sends date at boarding station and retains actual trai
   const calls=[];
   const envelope={success:true,data:{trains:[departed]}};
   const client=createRailRadarClient('test-key',{fetcher:async (url)=>{calls.push(url);return new Response(JSON.stringify(envelope),{status:200});}});
-  const response=await client.searchJourney('NDLS','PNBE',date,true);
+  const response=await client.searchJourney('NDLS','PNBE',date,true,true);
   const trains=normalizeRailRadarAlternatives(response,date,true);
   assert.equal(calls.length,1);
   assert.match(calls[0],/date=2026-12-19&live=true&byCity=true$/);
@@ -117,4 +118,62 @@ test('cancelled direct train with no route reports cancellation without verifyin
 test('provider not-running response retains only valid suggested origin dates',async()=>{
   const client=createRailRadarClient('test-key',{fetcher:async()=>new Response(JSON.stringify({success:false,error:{code:'TRAIN_NOT_RUNNING',details:{candidates:[{journeyDate:'2026-12-21'},{journeyDate:'invalid'}]}}}),{status:422})});
   await assert.rejects(client.liveTrain('19313',date),error=>error instanceof TrainNotRunningError && error.nextDates.join(',')==='2026-12-21');
+});
+
+test('guide preserves planner times, rejects inadequate transfers and does not invent train origin dates',()=>{
+  const request=validateGuideRequest({origin:'NDLS',destination:'PNBE',date,preferences:{minimumTransferMinutes:45}});
+  const leg=(number,from,to,departure,arrival)=>({train:{number,name:number},from:{code:from,name:from,date,departure},to:{code:to,name:to,date,arrival},expectedDelayMinutes:20,delayKnown:true});
+  const first=leg('12345','NDLS','CNB','10:00','13:00');
+  const valid=leg('23456','CNB','PNBE','14:30','20:00');
+  const tight=leg('23456','CNB','PNBE','13:20','20:00');
+  const options=connectionOptions({data:{segments:[{plan:{itineraries:[{legs:[first,tight]},{legs:[first,valid]}]}}]}},request,Date.parse(at('09:00')));
+  assert.equal(options.length,1);
+  assert.equal(options[0].transferMinutes,90);
+  assert.equal(options[0].legs[0].date,null);
+  assert.equal(options[0].risk,'buffered');
+  assert.equal(options[0].arrival,at('20:00'));
+});
+
+test('guide deadline ranking prioritizes scheduled arrival before deadline and reports unknown deadlines',()=>{
+  const request=validateGuideRequest({origin:'NDLS',destination:'PNBE',date,arrivalBy:at('18:00')});
+  const base={kind:'direct',legs:[],departure:at('10:00'),transferMinutes:null,risk:'no-transfer',reason:'test'};
+  const options=rankGuideOptions([{...base,id:'late',arrival:at('19:00')},{...base,id:'early',arrival:at('17:00')}],request);
+  assert.equal(options[0].id,'early');
+  assert.equal(options[0].meetsScheduledDeadline,true);
+  assert.equal(options[1].meetsScheduledDeadline,false);
+});
+
+test('Gemini makes a bounded choice without receiving passenger or concrete railway data',async()=>{
+  const request=validateGuideRequest({origin:'NDLS',destination:'PNBE',date,question:'Please keep PNR 1234567890 private.'});
+  const base={kind:'direct',legs:[{number:'12345'}],departure:at('10:00'),transferMinutes:null,risk:'no-transfer',reason:'test',meetsScheduledDeadline:null};
+  const options=[{...base,id:'train12345',arrival:at('19:00')},{...base,id:'train45678',arrival:at('17:00')}];
+  let payload='';
+  const result=await geminiDecision({key:'test',model:'gemini-3.5-flash-lite'},request,options,async(url,init)=>{
+    payload=String(init.body);
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"candidateId":"B","reasonTags":["earliest-arrival","no-transfer"]}'}]}}]}),{status:200});
+  });
+  assert.equal(result.recommendedId,'train45678');
+  assert.ok(result.explanation.includes('earliest'));
+  assert.doesNotMatch(payload,/PNR|1234567890|NDLS|PNBE|train12345|train45678/);
+  assert.equal(await geminiDecision(null,request,[]),null);
+});
+
+test('Gemini cannot recommend a missed deadline, unsafe transfer, invalid ID or unsupported tag',async()=>{
+  const request=validateGuideRequest({origin:'NDLS',destination:'PNBE',date,arrivalBy:at('18:00'),priority:'safest'});
+  const base={legs:[],departure:at('10:00'),transferMinutes:null,reason:'test'};
+  const candidates=rankGuideOptions([{...base,id:'late',kind:'direct',risk:'no-transfer',arrival:at('19:00')},{...base,id:'tight',kind:'connection',risk:'tight',arrival:at('16:00')},{...base,id:'buffered',kind:'connection',risk:'buffered',arrival:at('17:00')}],request);
+  assert.deepEqual(eligibleGuideOptions(candidates,request).map(option=>option.id),['buffered']);
+  const config={key:'test',model:'gemini-3.5-flash-lite'};
+  const mocked=(candidateId,reasonTags)=>async()=>new Response(JSON.stringify({candidates:[{content:{parts:[{text:JSON.stringify({candidateId,reasonTags})}]}}]}),{status:200});
+  assert.equal(await geminiDecision(config,request,candidates,mocked('B',['deadline-met'])),null);
+  assert.equal(await geminiDecision(config,request,candidates,mocked('A',['no-transfer'])),null);
+  assert.equal((await geminiDecision(config,request,candidates,mocked('A',['buffered-transfer','deadline-met']))).recommendedId,'buffered');
+});
+
+test('future journey lookup uses scheduled date filter rather than live not-running status',async()=>{
+  const date='2099-01-01';
+  let requested='';
+  const client=createRailRadarClient('test',{fetcher:async(url)=>{requested=String(url);return new Response(JSON.stringify({success:true,data:{trains:[]}}),{status:200});}});
+  await client.searchJourney('NDLS','PNBE',date,true);
+  assert.match(requested,/date=2099-01-01&live=false/);
 });

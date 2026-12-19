@@ -1,7 +1,8 @@
 import { InputError } from './engine.js';
 import { ProviderError, TrainNotRunningError, normalizeStationBoard, validateLiveRequest, normalizeReliability, searchQuery, stationSearchQuery, normalizedStationCode, normalizeStationSearch, normalizeTrainSearch, normalizeRailRadarAlternatives, normalizeDirectTrain, validDate } from './railradar.js';
 import { findLiveRescue } from './rescue.js';
-import { railRadar, vapid } from './config.js';
+import { railRadar, vapid, geminiConfig } from './config.js';
+import { buildTravelGuide } from './guide.js';
 import { validatePushSubscription } from './guardian.js';
 import { advanceDemo, checkDueWatches, createDemoWatch, createLiveWatch, getWatch, pauseWatch, removeWatch, sendTestPush, setWatchSubscription, visibleWatch } from './watch-store.js';
 
@@ -22,6 +23,7 @@ export async function handler(event) {
   }
   try {
     if(route==='/live/rescue' && method==='POST') return response(200,await findLiveRescue(await railRadar(),body));
+    if(route==='/live/guide' && method==='POST') return response(200,await buildTravelGuide(await railRadar(),body,await geminiConfig()));
     if(route==='/live/reliability' && method==='POST') {
       const request=validateLiveRequest(body);
       return response(200,normalizeReliability(await (await railRadar()).reliability(request), request));
