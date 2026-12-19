@@ -3,6 +3,7 @@ import * as webpush from 'web-push';
 import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { db, vapid } from './config.js';
+import { InputError } from './engine.js';
 
 const topic=()=>process.env.ALERT_TOPIC_ARN;
 const table=()=>process.env.WATCH_TABLE_NAME;
@@ -10,6 +11,46 @@ const sns=new SNSClient({});
 const local=process.env.AWS_SAM_LOCAL==='true';
 const retryAfter=5*60_000;
 const riskAlerts=new Set(['connection_tight','connection_risk','connection_cancelled','connection_departed','early_escape','connection_uncertain','recovered','more_time_to_connect']);
+const legacyDevice='legacy';
+const maxDevices=5;
+
+export function normalizeDeviceId(value:unknown) {
+  if(value===undefined||value===null) return legacyDevice;
+  if(typeof value!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new InputError('Invalid device identifier.');
+  return value.toLowerCase();
+}
+
+type DeviceRegistration={deviceId:string,subscription:any};
+export function registeredSubscriptions(watch):DeviceRegistration[] {
+  if(!watch) return [];
+  const devices:DeviceRegistration[]=Array.isArray(watch.subscriptions)?watch.subscriptions.filter(item=>item?.deviceId&&item.subscription?.endpoint):[];
+  if(watch.subscription?.endpoint&&!devices.some(item=>item.subscription.endpoint===watch.subscription.endpoint||item.deviceId===legacyDevice)) devices.push({deviceId:legacyDevice,subscription:watch.subscription});
+  return devices.slice(0,maxDevices);
+}
+
+function sameSubscription(a,b) {
+  return a?.endpoint===b?.endpoint&&a?.keys?.auth===b?.keys?.auth&&a?.keys?.p256dh===b?.keys?.p256dh;
+}
+
+export function changeDeviceSubscription(watch,deviceId:string,subscription:any) {
+  const devices=registeredSubscriptions(watch);
+  const existing=devices.find(device=>device.deviceId===deviceId);
+  if(subscription&&deviceId===legacyDevice&&devices.some(device=>device.deviceId!==legacyDevice&&device.subscription.endpoint===subscription.endpoint)) throw new InputError('Refresh Fog Mode to register this device.');
+  if(!watch.subscription&&((subscription&&existing&&sameSubscription(existing.subscription,subscription))||(!subscription&&!existing))) return watch;
+  const remaining=devices.filter(device=>device.deviceId!==deviceId&&(!subscription||device.subscription.endpoint!==subscription.endpoint));
+  if(subscription) {
+    if(remaining.length>=maxDevices) throw new InputError(`This journey already has ${maxDevices} registered devices. Disable an old device first.`);
+    remaining.push({deviceId,subscription});
+  }
+  const {subscription:legacy,...rest}=watch;
+  return {...rest,subscriptions:remaining};
+}
+
+export function alertTargets(watch,alert):DeviceRegistration[] {
+  const devices=registeredSubscriptions(watch);
+  // Older queued test records predate device targeting and may only address the migrated legacy slot.
+  return alert.type==='test' ? devices.filter(device=>device.deviceId===(alert.targetDeviceId??legacyDevice)) : devices;
+}
 
 export async function getWatch(ownerId) {
   return (await db.send(new GetCommand({TableName:table(),Key:{ownerId},ConsistentRead:true}))).Item??null;
@@ -62,10 +103,28 @@ export function suppressObsoleteAlerts(watch) {
 }
 
 export function claimAlert(watch, alertId, now=new Date().toISOString()) {
-  if(!watch.subscription || watch.expiresAt<=Math.floor(Date.parse(now)/1000)) return null;
+  if(watch.expiresAt<=Math.floor(Date.parse(now)/1000)) return null;
   const alert=watch.alerts?.find(item=>item.id===alertId);
   if(!alert || !['pending','queued'].includes(alert.deliveryStatus) || !actionableAlert(watch,alert)) return null;
-  return {...watch,alerts:watch.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:'sending',attemptedAt:now}:item)};
+  const targets=alertTargets(watch,alert);
+  if(!targets.length) return null;
+  return {...watch,alerts:watch.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:'sending',attemptedAt:now,deviceDeliveries:targets.map(device=>({deviceId:device.deviceId,status:'sending'}))}:item)};
+}
+
+export function aggregateDelivery(outcomes:Array<{status:string}>) {
+  if(outcomes.every(item=>item.status==='sent')) return 'sent';
+  if(outcomes.some(item=>item.status==='sent')) return 'partial';
+  if(outcomes.every(item=>item.status==='subscription_expired')) return 'subscription_expired';
+  if(outcomes.every(item=>item.status==='suppressed')) return 'suppressed';
+  return 'delivery_unknown';
+}
+
+export function reconcileAlert(watch,alertId,claimedDevices:DeviceRegistration[],outcomes:Array<{deviceId:string,status:string}>) {
+  if(!watch.alerts?.some(item=>item.id===alertId&&item.deliveryStatus==='sending')) return null;
+  const expired=outcomes.filter(item=>item.status==='subscription_expired');
+  const subscriptions=registeredSubscriptions(watch).filter(device=>!expired.some(item=>item.deviceId===device.deviceId&&sameSubscription(device.subscription,claimedDevices.find(claim=>claim.deviceId===item.deviceId)?.subscription)));
+  const {subscription:legacy,...rest}=watch;
+  return {...rest,subscriptions,alerts:watch.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:aggregateDelivery(outcomes),deviceDeliveries:outcomes}:item)};
 }
 
 async function sendPush(subscription,alert) {
@@ -80,29 +139,33 @@ export async function deliverAlert(ownerId,alertId) {
   const claimed=await mutateWatch(ownerId,watch=>claimAlert(watch,alertId));
   if(!claimed) return;
   const alert=claimed.alerts.find(item=>item.id===alertId);
-  let outcome='sent';
-  try { await sendPush(claimed.subscription,alert); }
-  catch(error) { outcome=[404,410].includes(error.statusCode)?'subscription_expired':'delivery_unknown'; }
+  const targets=alertTargets(claimed,alert);
+  const outcomes=await Promise.all(targets.map(async device=>{
+    let status='sent';
+    try {
+      const current=await getWatch(ownerId);
+      const registered=registeredSubscriptions(current).find(item=>item.deviceId===device.deviceId);
+      const currentAlert=current?.alerts?.find(item=>item.id===alertId&&item.deliveryStatus==='sending');
+      if(!currentAlert||!actionableAlert(current,currentAlert)||!sameSubscription(registered?.subscription,device.subscription)) status='suppressed';
+      else await sendPush(device.subscription,alert);
+    } catch(error) { status=[404,410].includes(error.statusCode)?'subscription_expired':'delivery_unknown'; }
+    return {deviceId:device.deviceId,status};
+  }));
   // A claimed alert may have reached the device. Never retry its push if acknowledgement or reconciliation fails.
   try {
-    await mutateWatch(ownerId,latest=>{
-      if(!latest.alerts?.some(item=>item.id===alertId && item.deliveryStatus==='sending')) return null;
-      const updated={...latest,alerts:latest.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:outcome}:item)};
-      if(outcome==='subscription_expired' && latest.subscription?.endpoint===claimed.subscription?.endpoint) delete updated.subscription;
-      return updated;
-    });
+    await mutateWatch(ownerId,latest=>reconcileAlert(latest,alertId,targets,outcomes));
   } catch { console.error('Could not reconcile notification outcome'); }
 }
 
 export async function retryPendingAlerts(ownerId) {
   await mutateWatch(ownerId,suppressObsoleteAlerts);
   let watch=await getWatch(ownerId);
-  if(!watch?.subscription || watch.expiresAt<=Math.floor(Date.now()/1000)) return watch;
+  if(!registeredSubscriptions(watch).length || watch.expiresAt<=Math.floor(Date.now()/1000)) return watch;
   if(watch.alerts?.some(item=>staleClaim(item))) {
-    await mutateWatch(ownerId,current=>({...current,alerts:current.alerts.map(item=>staleClaim(item)?{...item,deliveryStatus:'delivery_unknown'}:item)}));
+    await mutateWatch(ownerId,current=>({...current,alerts:current.alerts.map(item=>staleClaim(item)?{...item,deliveryStatus:'delivery_unknown',deviceDeliveries:item.deviceDeliveries?.map(device=>({...device,status:'delivery_unknown'}))}:item)}));
     watch=await getWatch(ownerId);
   }
-  for(const alert of (watch?.alerts??[]).filter(item=>eligibleForQueue(item)).slice(0,3)) {
+  for(const alert of (watch?.alerts??[]).filter(item=>eligibleForQueue(item)&&alertTargets(watch,item).length).slice(0,3)) {
     try {
       if(local) { await deliverAlert(ownerId,alert.id); continue; }
       if(!topic()) throw new Error('Notification topic missing');

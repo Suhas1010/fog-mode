@@ -9,7 +9,7 @@ Fog Mode helps railway passengers in India avoid being stranded when a railway d
 1. Open [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/) and select **Sign in to check my connection**. Sign in with your email address.
 2. Choose your first train, next train, interchange station and final destination. Use the train names if you do not know the numbers. Enter each train's date at its originating station.
 3. If you need more time to change trains, open **Walking time and extra safety**. Select **Check my connection** to see if you have enough time and review any alternatives.
-4. Select **Save and turn on alerts**. Under **Get mobile alerts**, enable notifications on your phone. The app rechecks your trains while you travel and can warn you if the connection becomes uncertain or at risk.
+4. Select **Save and turn on alerts**. Under **Get mobile alerts**, select **Enable alerts on this device** on your phone. The app rechecks your trains while you travel and can warn you if the connection becomes uncertain or at risk.
 
 ## Why we built Fog Mode
 
@@ -19,21 +19,40 @@ Fog Mode regularly compares current RailRadar train observations with the time y
 
 RailRadar provides observed and scheduled service information. The app shows when information is stale or unavailable. Alternative train seat availability and ticket validity need to be confirmed separately.
 
-## Install Fog Mode on Android and test mobile alerts
+## Receive alerts on your phone and computer
 
-Fog Mode is an installable progressive web app (PWA). It runs through the browser and can be opened from your phone's home screen like a mobile app.
+Fog Mode is an installable progressive web app (PWA). You can connect both your Android phone and your desktop browser to the same saved journey. Sign in with the same account on each device and enable alerts separately. Your saved journey supports up to five registered devices.
+
+### Android
 
 1. On Android, open Chrome and visit the [Fog Mode staging app](https://demo.djrdxmb87nyao.amplifyapp.com/).
 2. Tap the three-dot menu next to the address bar.
 3. Choose **Install and create shortcut**, then **Install**. Depending on the Chrome version, the command may appear as **Install app** or **Add to Home screen**.
 4. Follow the prompts and open Fog Mode from your phone's home screen.
-5. Sign in and save your live two-train connection by selecting **Save and turn on alerts**.
-6. Choose **Enable mobile notifications** and tap **Allow** when Chrome requests permission.
-7. Select **Send test alert**. The app records the alert before placing it in the delivery queue. Check the alert history and your notification shade, including after switching away from the app.
+5. Sign in and save your live two-train connection by selecting **Save and turn on alerts**, or open the already saved connection on your phone.
+6. Select **Enable alerts on this device** and tap **Allow** when Chrome requests permission. Check for the status **Alerts enabled on this device**.
+7. Select **Send test alert to this device** on your phone. Check your notification shade, including after switching away from the app.
 
 [Official Google Chrome installation instructions](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en-001)
 
+### Desktop
+
+1. Open Fog Mode in a supported desktop browser such as Chrome or Edge and sign in to the same account.
+2. Open your saved connection and choose **Enable alerts on this device**. Accept the browser's notification permission request.
+3. Select **Send test alert to this device** from your desktop and check your computer's notification centre.
+
+Routine journey alerts are delivered to each registered device. Test alerts are sent only to the device on which you request them. Choose **Disable alerts on this device** to stop alerts on that device while keeping your other devices registered. The app shows the total registered device count and the status of the device you currently use. Removing the saved journey stops its monitoring and alerts on all devices.
+
+If you previously enabled alerts before multi-device support, choose **Enable alerts on this device** or **Reconnect this device**. Fog Mode recognizes a matching existing browser subscription and migrates it to the device list.
+
 On iOS 16.4 or later, open the site in Safari, select the Share menu and **Add to Home Screen**. Open the installed web app before enabling notifications and running the same test.
+
+### If an Android alert does not arrive
+
+- Open Fog Mode from its installed home-screen icon, sign in, and check whether this particular device is registered.
+- Check Chrome's site permissions for Fog Mode. Open the site in Chrome, go to the site controls and permissions, and allow notifications. Under Chrome Settings → Site settings → Notifications, ensure notification requests are enabled. See [Chrome notification settings](https://support.google.com/chrome/answer/3220216?co=GENIE.Platform%3DAndroid&hl=en-GB).
+- In Android Settings → Apps → Chrome → Notifications, allow notifications. Allow notifications for Fog Mode if the installed app appears separately. Check whether Do Not Disturb blocks visible notifications and confirm the phone is connected to the internet.
+- Return to Fog Mode, choose **Reconnect this device** or **Enable alerts on this device**, and then **Send test alert to this device** on the phone. Check the alert history for its delivery status. A queued alert awaits processing. A sent alert means the browser push service accepted the request, and a receipt on the phone confirms delivery.
 
 The scheduler looks for due watches every five minutes. Live checks adapt to the connection's timing, risk and available RailRadar quota, typically at five-, ten- or fifteen-minute intervals near the journey. Alert delivery depends on the phone's Web Push support, permission, network connectivity and operating system. Pause or remove a watch, or disable its notifications, at any time.
 
@@ -148,7 +167,9 @@ The app displays both trains' forecast risk and actual railway updates separatel
 
 Private watches are keyed by the authenticated Cognito user. Lambda access is scoped to the specific tables, due index, and existing secrets. The public replay Lambda can read only the `WINTER_DEMO` fixture. The scheduled monitor queries the due-watch index instead of scanning the watch table.
 
-Notification events are saved in the private watch before the API or monitor publishes an opaque watch identifier and alert identifier to a standard SNS topic. An SNS-subscribed Lambda uses a conditional DynamoDB claim before sending a Web Push notification to the saved device. Duplicate SNS events cannot automatically retry an already-attempted push. Queue failures remain visible and eligible for retry during a later watch check. A mobile test alert follows the same flow, so the alert history distinguishes queued, sent and unknown delivery outcomes. The SNS topic uses Lambda delivery only and requires no SMS or email subscription. Its usage counts toward the existing AWS Free plan credits.
+Notification events are saved in the private watch before the API or monitor publishes an opaque watch identifier and alert identifier to a standard SNS topic. The watch item stores up to five distinct Web Push device subscriptions. The SNS-subscribed Lambda uses a conditional DynamoDB claim before sending a routine alert to the registered devices. A test alert follows the same route and targets the initiating device only. Expired subscriptions can be removed individually and duplicate SNS events cannot automatically retry an already-attempted push. Queue failures remain visible and eligible for retry during a later watch check. The alert history distinguishes queued, sent and unknown delivery outcomes, including device-specific information. The existing watch table, SNS topic and relay are reused for the multi-device feature; there are no additional AWS infrastructure resources, SMS channels or email subscriptions. Usage of the existing services counts toward the AWS Free plan credits.
+
+Authenticated device registration uses a stable browser installation ID. `GET /watch?deviceId=<UUID>` returns the device's connection flag and the total registered device count. `POST /watch/push` accepts `{deviceId, subscription}` to register or `{deviceId, subscription: null}` to detach a single device. `POST /watch/push/test` accepts `{deviceId}` for a targeted test. Device identifiers, Web Push endpoints and keys are excluded from the public watch summary. An older single-subscription watch is migrated when its existing subscription endpoint matches the re-registering browser.
 
 Name-based search runs in the existing authenticated Guardian Lambda and uses the existing RailRadar API credential. It needs no additional AWS service or infrastructure resource.
 
