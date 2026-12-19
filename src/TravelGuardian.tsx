@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {guardianRequest} from './api';
+import GuidePlanner,{type RouteSelection,type ProtectedSelection} from './GuidePlanner';
 import DirectPlanner,{StationInput,TrainInput} from './JourneyPlanner';
 import {authAvailable,finishSignIn,isSignedIn,signIn,signOut} from './auth';
 
@@ -28,7 +29,8 @@ async function enableDevice(key:string) {
 }
 
 export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
-  const [plannerMode,setPlannerMode]=useState<'direct'|'connection'>(()=>new URLSearchParams(location.search).has('watch')?'connection':'direct');
+  const [plannerMode,setPlannerMode]=useState<'guide'|'direct'|'connection'>(()=>new URLSearchParams(location.search).has('watch')?'connection':'guide');
+  const [directRoute,setDirectRoute]=useState<RouteSelection>();
   const [signedIn,setSignedIn]=useState(isSignedIn);
   const [journey,setJourney]=useState<Journey>(initial);
   const [result,setResult]=useState<any>(null);
@@ -80,7 +82,7 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
   const historicalMargin=historyMean!=null&&departureMean!=null&&result?.incomingScheduledArrival&&result?.onwardScheduledDeparture?Math.floor((Date.parse(result.onwardScheduledDeparture)-Date.parse(result.incomingScheduledArrival))/60000)+departureMean-historyMean-result.request.transferMinutes:null;
   function startPlanning(){
     if(!signedIn){action(signIn);return;}
-    setPlannerMode('direct');
+    setPlannerMode('guide');
     document.getElementById('journey-planner')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
   return <><header className="guardian-header"><div className="brand"><div className="logo" aria-hidden="true">≋</div><div>fog<span>mode.</span><small>INDIAN RAIL TRAVEL</small></div></div><nav className="mode-nav"><button onClick={onReplay}>Try demo</button>{signedIn&&!import.meta.env.DEV&&<button onClick={signOut}>Sign out</button>}</nav></header>
@@ -89,7 +91,7 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
       <div className="hero-copy"><p className="hero-kicker"><span className="live-dot"/> Real train information from RailRadar</p>
       <h1>A better plan when your train is late.</h1>
       <p className="hero-description">Winter fog can disrupt an entire rail journey. Find trains, check live updates and discover another way to reach your destination if you might miss a connection.</p>
-      <div className="hero-actions"><button className="hero-primary" disabled={!signedIn&&!authAvailable} onClick={startPlanning}>{signedIn?'Find trains':'Find trains · Sign in'} <span aria-hidden="true">→</span></button><button className="hero-secondary" onClick={onReplay}>Try the demo</button></div>
+      <div className="hero-actions"><button className="hero-primary" disabled={!signedIn&&!authAvailable} onClick={startPlanning}>{signedIn?'Get my travel plan':'Plan my trip · Sign in'} <span aria-hidden="true">→</span></button><button className="hero-secondary" onClick={onReplay}>Try the demo</button></div>
       </div>
       <div className="hero-rail" aria-label="How a late connection can affect your journey">
         <div className="rail-heading"><span className="rail-tag">EXAMPLE JOURNEY</span><span className="rail-alert">● Delay risk</span></div>
@@ -106,12 +108,13 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
     <section className="card welcome-install"><div className="phone-symbol" aria-hidden="true"><i/></div><div><h2>Take Fog Mode with you</h2><p>Get connection alerts on your phone, even while the app is closed.</p><p className="muted"><strong>Android</strong> · Open in Chrome, tap the three-dot menu and choose Add to Home screen or Install app. Open Fog Mode from your home screen, sign in and enable notifications on a protected journey.</p><p className="muted"><strong>iPhone</strong> · In Safari, tap Share, then Add to Home Screen.</p></div>{installPrompt&&<button className="primary-action" onClick={()=>action(async()=>{await installPrompt.prompt();await installPrompt.userChoice;setInstallPrompt(null);})}>Install Fog Mode</button>}</section>
     {!authAvailable&&<p className="muted">Live access requires a configured AWS backend.</p>}</>:<>
     <section id="journey-planner" className="journey-section">
-      <div className="planner-title"><div><h2>Plan your journey</h2><p>Choose the type of trip you're taking.</p></div><span className="source-pill"><span className="live-dot"/> Railway information · IST</span></div>
-      <nav className="planner-tabs" aria-label="Journey type">
+      <div className="planner-title"><div><h2>Plan your journey</h2><p>Ask your guide or use one of the train tools.</p></div><span className="source-pill"><span className="live-dot"/> Railway information · IST</span></div>
+      <nav className="planner-tabs guide-tabs" aria-label="Journey type">
+        <button className={plannerMode==='guide'?'selected':''} aria-pressed={plannerMode==='guide'} onClick={()=>setPlannerMode('guide')}><span className="tab-icon" aria-hidden="true">✦</span><span><strong>AI Travel Guide</strong><small>Get a complete journey plan</small></span></button>
         <button className={plannerMode==='direct'?'selected':''} aria-pressed={plannerMode==='direct'} onClick={()=>setPlannerMode('direct')}><span className="tab-icon" aria-hidden="true">↗</span><span><strong>Direct train</strong><small>Find a train from A to B</small></span></button>
         <button className={plannerMode==='connection'?'selected':''} aria-pressed={plannerMode==='connection'} onClick={()=>setPlannerMode('connection')}><span className="tab-icon" aria-hidden="true">⇄</span><span><strong>Connecting journey</strong><small>Change trains along the way</small></span></button>
       </nav>
-    {plannerMode==='direct'?<DirectPlanner/>:<div className="guardian-layout"><section className="card"><h2>Your connecting journey</h2><p className="muted">Choose your two trains by name or number, then enter where you change and your final destination. For each train, select the date it started at its first station.</p>
+    {plannerMode==='guide'?<GuidePlanner onFindTrains={route=>{setDirectRoute(route);setPlannerMode('direct');}} onProtect={selection=>{if(selection){setJourney(selection);setResult(null);setHistory(null);}setPlannerMode('connection');}}/>:plannerMode==='direct'?<DirectPlanner initialRoute={directRoute}/>: <div className="guardian-layout"><section className="card"><h2>Your connecting journey</h2><p className="muted">Choose your two trains by name or number, then enter where you change and your final destination. For each train, select the date it started at its first station.</p>
       <form onSubmit={event=>{event.preventDefault();action(async()=>{if(!journey.incomingNumber||!journey.onwardNumber||!journey.interchange||!journey.destination)throw new Error('Choose both trains and both stations before checking your connection.');setHistory(null);setResult(await guardianRequest('/live/rescue','POST',journey));});}}>
         <div className="connection-fields"><TrainInput id="incoming-number" title="Incoming train" value={journey.incomingNumber} onChange={number=>update('incomingNumber',number)}/><div><label htmlFor="incoming-date">Incoming train start date</label><input type="date" id="incoming-date" required value={journey.incomingDate} onChange={e=>update('incomingDate',e.target.value)}/></div></div>
         <div className="connection-fields"><TrainInput id="onward-number" title="Onward train" value={journey.onwardNumber} onChange={number=>update('onwardNumber',number)}/><div><label htmlFor="onward-date">Onward train start date</label><input type="date" id="onward-date" required value={journey.onwardDate} onChange={e=>update('onwardDate',e.target.value)}/></div></div>

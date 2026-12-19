@@ -12,9 +12,18 @@ Imagine that your first train was expected to arrive at 5:40 pm and your next tr
 
 Travel Guardian uses current observations from RailRadar to monitor a saved connection and can send mobile alerts as the outlook changes. Passengers can use this information to decide whether to stay on their train, prepare for the transfer or check another route. Fog Mode also offers direct train search for passengers whose journeys do not involve a change.
 
+The AI Travel Guide helps passengers compare direct and connecting routes. Tell the Guide where you want to travel, when you need to arrive, and what matters most. Gemini can choose between verified timetable options that meet your preferences and explain the choice. For supported winter corridors, a local weather forecast provides additional context.
+
 ## How to use Fog Mode
 
-Open the app and select **Find trains · Sign in** with your email address. Choose a direct train search if you only need one train, or protect a connecting journey if your trip involves two trains. To explore a simulated example before signing in, select **Try the demo**.
+Open the app and select **Plan my trip · Sign in** with your email address. The AI Travel Guide helps you explore different ways to reach your destination. You can also choose a direct train search if you only need one train, or protect a connecting journey if your trip involves two trains. To explore a simulated example before signing in, select **Try the demo**.
+
+### Plan with AI Travel Guide
+
+1. Under **Plan your journey**, choose **AI Travel Guide**. Pick your departure and destination stations and the travel date.
+2. Select your travel priority, such as arriving as early as possible or choosing lower-risk connections. Add an arrival deadline, transfer preference or concern about timing and delays if useful.
+3. Select **Get my travel plan**. Review the suggested train or connection, its alternatives, deadline comparison and the practical next steps. The plan identifies its sources and shows whether Gemini AI or RailRadar rules were used.
+4. Select **View trains and live status** for a direct option or **Protect this connection** for a connecting option. Confirm the date and train details before activating your journey watch.
 
 ### Find a direct train
 
@@ -125,10 +134,10 @@ Stop the servers with Ctrl+C and run `docker compose -f infrastructure/compose.y
 | Amplify Hosting | TypeScript/React progressive web app over HTTPS |
 | Cognito user pool | Email sign-in using an OAuth authorization code with PKCE |
 | API Gateway HTTP API | Public `/evaluate` and JWT-protected live journey and watch endpoints |
-| Lambda | Replay evaluation, station and train search, live rescue, station board, reliability and watch operations |
+| Lambda | Replay evaluation, station and train search, live rescue, station board, reliability, AI Travel Guide and watch operations |
 | DynamoDB | Demo timetable and private, expiring journey watches indexed by next check time |
 | EventBridge Scheduler | Invokes the monitor Lambda every five minutes to check due live journeys |
-| Secrets Manager | RailRadar API credentials and Web Push VAPID settings |
+| Secrets Manager | RailRadar API credentials, Web Push VAPID settings and an optional Gemini API key |
 | Web Push | Opt-in mobile and desktop browser notifications |
 
 Private watches are keyed by the authenticated Cognito user. Lambda access is scoped to the specific tables, due index, and existing secrets. The public replay Lambda can read only the `WINTER_DEMO` fixture. The scheduled monitor queries the due-watch index instead of scanning the watch table.
@@ -143,8 +152,23 @@ The search API accepts authenticated POST requests at the following endpoints.
 | `/live/trains` | `{ "q": "Tejas" }` |
 | `/live/search` | `{ "origin": "NDLS", "destination": "PNBE", "date": "YYYY-MM-DD" }` with optional `byCity` |
 | `/live/train` | `{ "number": "12309", "date": "YYYY-MM-DD" }` with optional `origin` and `destination` |
+| `/live/guide` | `{ "origin": "NDLS", "destination": "PNBE", "date": "YYYY-MM-DD", "priority": "balanced" }` with optional `byCity`, `arrivalBy`, `preferences` and `question` |
 
 Use the boarding date for route search and the returned service origin date for a specific train status request. This distinction supports trains that began their journey on a previous calendar day.
+
+### AI Travel Guide architecture
+
+The authenticated `/live/guide` endpoint coordinates specialized components inside the existing Guardian Lambda.
+
+| Component | What it does |
+| --- | --- |
+| Journey planner | Retrieves direct services and one-change journeys from RailRadar, including actual station and date information. |
+| Timing and risk evaluator | Calculates transfer windows, compares scheduled arrival with the requested deadline, and ranks eligible options using historical delay information when available. |
+| Weather agent | Retrieves station-area visibility and fog forecasts for supported northern corridors with [Open-Meteo](https://open-meteo.com/en/docs). |
+| Gemini travel guide | Chooses one eligible anonymized candidate and approved reason tags. The backend validates each selection and derives its explanation from verified facts. |
+| Travel Guardian | Watches saved connections in the background, checks for recovery options, and sends mobile alerts. |
+
+Only abstract candidate IDs, priorities, duration and risk features go to Gemini. Passenger free text is processed locally to identify timing or delay concerns. Train numbers, exact train times, station names, raw provider records and personal details stay in Fog Mode. The route, times and recovery actions are rendered using verified backend data. The rule-based guide remains available when Gemini is unconfigured or unavailable. Open-Meteo's forecast API is available for eligible [non-commercial use](https://open-meteo.com/en/pricing). Forecast conditions provide context for travel decisions and do not establish the cause of railway delays. Gemini uses text generation only without Google Search or Maps grounding.
 
 ## Deploy to AWS
 
@@ -178,6 +202,16 @@ VITE_COGNITO_CLIENT_ID=YOUR_COGNITO_CLIENT_ID
 ```
 
 Build using `npm.cmd run build` and publish the contents of `dist/` to Amplify Hosting. The staging site uses `https://demo.djrdxmb87nyao.amplifyapp.com`. Deployments to other origins must update the SAM `SiteOrigin` parameter to match the frontend URL exactly. API keys and private VAPID keys belong in Secrets Manager and must never be included in frontend builds.
+
+### Optional Gemini API setup
+
+Gemini is optional. Fog Mode can use the rule-based Guide with the original stack parameters and no additional API key.
+
+1. Open [Google AI Studio's API keys page](https://aistudio.google.com/api-keys), sign in, and create an API key for a project on the Gemini API Free tier. Keep Cloud Billing disabled and check that the project has free quota for `gemini-3.5-flash-lite`. See Google's [API key instructions](https://ai.google.dev/gemini-api/docs/api-key) and [pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
+2. In the staging AWS region, use the existing Secrets Manager service to store the key as a plaintext secret. Copy the secret's ARN for deployment. An extra secret may consume AWS Free plan credits. Keep the key out of `.env.local`, the frontend build, Git and command output.
+3. Rebuild and update the existing SAM stack using its current `SiteOrigin`, `RailRadarSecret` and `PushSecret` values. Add `GeminiSecret=YOUR_GEMINI_SECRET_ARN` to the deployment's `--parameter-overrides`. The default `GeminiModel` is `gemini-3.5-flash-lite`. The Guardian Lambda receives permission to retrieve just that optional secret.
+
+Google Free tier limits vary by project and model. Check the available quota in AI Studio before enabling the integration. The rule-based Guide remains available if that quota is exhausted, and the integration never changes the Google billing plan. See the official [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits).
 
 ## Staging verification
 

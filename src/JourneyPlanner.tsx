@@ -83,11 +83,11 @@ const serviceLabel=(status:string)=>({
 }[status]??plain(status));
 
 
-export default function DirectPlanner(){
-  const [origin,setOrigin]=useState<Station|null>(known[0]);
-  const [destination,setDestination]=useState<Station|null>(known[1]);
-  const [date,setDate]=useState(today);
-  const [city,setCity]=useState(true);
+export default function DirectPlanner({initialRoute}:{initialRoute?:{origin:Station;destination:Station;date:string;byCity:boolean}}={}){
+  const [origin,setOrigin]=useState<Station|null>(initialRoute?.origin??known[0]);
+  const [destination,setDestination]=useState<Station|null>(initialRoute?.destination??known[1]);
+  const [date,setDate]=useState(initialRoute?.date??today());
+  const [city,setCity]=useState(initialRoute?.byCity??true);
   const [trains,setTrains]=useState<SearchTrain[]|null>(null);
   const [run,setRun]=useState<TrainRun|null>(null);
   const [selected,setSelected]=useState<SearchTrain|null>(null);
