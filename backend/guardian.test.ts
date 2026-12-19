@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {detectWatchTransition, validatePushSubscription} from './guardian.js';
+import {detectWatchTransition, validatePushSubscription, journeyAlertText} from './guardian.js';
 
 const now='2026-12-19T17:40:00+05:30';
+
+test('a journey alert includes the actual interchange, trains, times, margin and reachable backup',()=>{
+  const result={status:'at_risk',request:{incomingNumber:'64211',onwardNumber:'22435',interchange:'CNB'},incomingEstimatedArrival:'2026-12-19T18:20:00+05:30',onwardEstimatedDeparture:'2026-12-19T18:33:00+05:30',requiredTransferMinutes:15,conservativeMarginMinutes:-2,alternatives:[{number:'14117',origin:'CNB',departure:'2026-12-19T19:10:00+05:30'}]};
+  const alert=journeyAlertText(result,'connection_risk');
+  assert.equal(alert.title,'22435: 2 min short');
+  assert.match(alert.message,/CNB: 64211 ETA 18:20; 22435 dep estimate 18:33/);
+  assert.match(alert.message,/Transfer needs 15 min/);
+  assert.match(alert.message,/train 14117 from CNB/);
+  const uncertain=journeyAlertText({...result,status:'uncertain',incomingFresh:false,onwardFresh:false},'connection_uncertain');
+  assert.match(uncertain.title,/timing unconfirmed/);
+  assert.match(uncertain.message,/last estimate/);
+  assert.doesNotMatch(uncertain.title,/short|spare/);
+});
 const result={status:'at_risk',reportAgeMinutes:0,simulated:true,alternatives:[],observedAt:'2026-12-19T17:35:00+05:30'};
 
 test('one risk incident creates one alert and two fresh recoveries rearm it',()=>{
