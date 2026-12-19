@@ -1,47 +1,48 @@
 # Fog Mode
 
-Fog Mode helps railway passengers in India answer two everyday questions. When will my train reach my station, and what can I do if a delay threatens my next train?
+Fog Mode helps railway passengers in India avoid being stranded when a railway delay threatens their next train. Tell Fog Mode which two trains you are taking and where you change. It checks their latest running information, estimates whether you can make the connection and alerts your phone if that changes.
 
 [Open the Fog Mode staging app](https://demo.djrdxmb87nyao.amplifyapp.com/)
+
+## How to protect your connection
+
+1. Open [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/) and select **Sign in to check my connection**. Sign in with your email address.
+2. Choose your first train, next train, interchange station and final destination. Use the train names if you do not know the numbers. Enter each train's date at its originating station.
+3. If you need more time to change trains, open **Walking time and extra safety**. Select **Check my connection** to see if you have enough time and review any alternatives.
+4. Select **Save and turn on alerts**. Under **Get mobile alerts**, enable notifications on your phone. The app rechecks your trains while you travel and can warn you if the connection becomes uncertain or at risk.
 
 ## Why we built Fog Mode
 
 Winter fog regularly disrupts train services in northern India. For passengers who need to change trains, a delay can mean missing an onward service, waiting hours at a station or having to find another route on short notice.
 
-Imagine that your first train was expected to arrive at 5:40 pm and your next train departs at 6 pm. With a 12-minute walk between platforms, you initially have eight minutes to spare. A delay of 13 minutes puts that connection at risk. Fog Mode estimates your remaining transfer time, checks for alternative trains and can identify an earlier station where changing trains could get you to your destination sooner.
-
-Travel Guardian uses current observations from RailRadar to monitor a saved connection and can send mobile alerts as the outlook changes. Passengers can use this information to decide whether to stay on their train, prepare for the transfer or check another route. Fog Mode also offers direct train search for passengers whose journeys do not involve a change.
-
-The AI Travel Guide helps passengers compare direct and connecting routes. Tell the Guide where you want to travel, when you need to arrive, and what matters most. Gemini can choose between verified timetable options that meet your preferences and explain the choice. For supported winter corridors, a local weather forecast provides additional context.
-
-## How to use Fog Mode
-
-Open the app and select **Plan my trip · Sign in** with your email address. The AI Travel Guide helps you explore different ways to reach your destination. You can also choose a direct train search if you only need one train, or protect a connecting journey if your trip involves two trains. To explore a simulated example before signing in, select **Try the demo**.
-
-### Plan with AI Travel Guide
-
-1. Under **Plan your journey**, choose **AI Travel Guide**. Pick your departure and destination stations and the travel date.
-2. Select your travel priority, such as arriving as early as possible or choosing lower-risk connections. Add an arrival deadline, transfer preference or concern about timing and delays if useful.
-3. Select **Get my travel plan**. Review the suggested train or connection, its alternatives, deadline comparison, suggested time to reach the boarding station and practical next steps. The station arrival suggestion uses a 30-minute buffer before scheduled departure. The plan identifies its sources and shows whether Gemini AI or RailRadar rules were used.
-4. Select **View trains and live status** for a direct option or **Protect this connection** for a connecting option. Confirm the date and train details before activating your journey watch.
-
-### Find a direct train
-
-1. Under **Plan your journey**, choose **Direct train**.
-2. Type your departure city or station name in **From** and your destination in **To**, then choose the matching suggestions. You can also select one of the four winter corridor presets.
-3. Pick the date you plan to board and select **Find direct trains**. Keep the nearby-stations option enabled to include other stations in those cities.
-4. Choose **View train status** to see the service's observed status, stations, scheduled times, latest estimates and known platforms. Use **View cancellation details** if a service is marked cancelled. Use **Refresh** to check again.
-
-### Protect a connecting journey
-
-1. Under **Plan your journey**, choose **Connecting journey** and select your incoming and onward services by train name or number.
-2. Enter the dates when each train started at its first station, which can differ from your boarding date for overnight services. Select your interchange and final destination by station name.
-3. Set the walking minutes you need between trains and select **Find recovery options**. Compare the connection outlook and recovery trains by arrival time or transfer buffer. If an earlier change is suggested, review the train and ticket information before deciding where to alight.
-4. Select **Protect this journey** to save the watch. Enable notifications on your phone to receive changes to the connection outlook.
-
-The winter replay is available without signing in. The private notification rehearsal in Travel Guardian demonstrates a fog-risk alert and a recovery alert with fictional timing, so you can try the alert flow even when no train is delayed.
+Fog Mode regularly compares current RailRadar train observations with the time you need to change platforms. For supported station areas, a weather forecast also indicates potential fog risk. If your next train looks unreachable, the app checks available recovery services and can suggest changing at an earlier station. This gives you more time to review your options before a missed connection.
 
 RailRadar provides observed and scheduled service information. The app shows when information is stale or unavailable. Alternative train seat availability and ticket validity need to be confirmed separately.
+
+## Install Fog Mode on Android and test mobile alerts
+
+Fog Mode is an installable progressive web app (PWA). It runs through the browser and can be opened from your phone's home screen like a mobile app.
+
+1. On Android, open Chrome and visit the [Fog Mode staging app](https://demo.djrdxmb87nyao.amplifyapp.com/).
+2. Tap the three-dot menu next to the address bar.
+3. Choose **Install and create shortcut**, then **Install**. Depending on the Chrome version, the command may appear as **Install app** or **Add to Home screen**.
+4. Follow the prompts and open Fog Mode from your phone's home screen.
+5. Sign in and save your live two-train connection by selecting **Save and turn on alerts**.
+6. Choose **Enable mobile notifications** and tap **Allow** when Chrome requests permission.
+7. Select **Send test alert**. The app records the alert before placing it in the delivery queue. Check the alert history and your notification shade, including after switching away from the app.
+
+[Official Google Chrome installation instructions](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en-001)
+
+On iOS 16.4 or later, open the site in Safari, select the Share menu and **Add to Home Screen**. Open the installed web app before enabling notifications and running the same test.
+
+The scheduler looks for due watches every five minutes. Live checks adapt to the connection's timing, risk and available RailRadar quota, typically at five-, ten- or fifteen-minute intervals near the journey. Alert delivery depends on the phone's Web Push support, permission, network connectivity and operating system. Pause or remove a watch, or disable its notifications, at any time.
+
+## Other travel tools
+
+Open **Need help finding trains?** if you have yet to choose your train services.
+
+- **Search direct trains** helps you find trains between stations and check their latest status, route, and available platform information. Select the date you plan to board and search by station or city name.
+- **Ask AI Travel Guide** is available when you need help comparing direct and connecting routes. Enter your travel date, arrival deadline or priority, then review the timetable options and practical next steps. Gemini can choose among verified routes. The Guide also works with the app's own journey rules when Gemini is unavailable.
 
 ## Winter fog corridors to explore
 
@@ -55,25 +56,6 @@ Historical reports document recurring winter rail disruption across northern Ind
 | Ajmer → Amritsar | North Western Railway announced seasonal cancellations for both directions of the Ajmer–Amritsar service. [Times of India](https://timesofindia.indiatimes.com/city/jaipur/winter-fog-disrupts-rail-travel-cancellations-impact-golden-temple-pilgrims-kolkata-passengers/articleshow/135031451.cms?frm=save_for_later_amp) |
 
 Current train observations and published service schedules come from RailRadar. Historical reports establish the context for the project. A live train delay can occur for many reasons and the app does not determine whether fog caused a particular disruption.
-
-## Install Fog Mode on Android and test mobile alerts
-
-Fog Mode is an installable progressive web app (PWA). It runs through the browser and can be opened from your phone's home screen like a mobile app.
-
-1. On Android, open Chrome and visit the [Fog Mode staging app](https://demo.djrdxmb87nyao.amplifyapp.com/).
-2. Tap the three-dot menu next to the address bar.
-3. Choose **Install and create shortcut**, then **Install**. Depending on the Chrome version, the command may appear as **Install app** or **Add to Home screen**.
-4. Follow the prompts and open Fog Mode from your phone's home screen.
-5. Sign in and open **Connecting journey**. Save a live journey or choose **Create private notification rehearsal**.
-6. Choose **Enable mobile notifications** and tap **Allow** when Chrome requests permission.
-7. Select **Send test alert**. Check the notification shade, including after switching away from the app.
-8. For the private rehearsal, select **Simulate fog risk**, then **Simulate recovery**. The alert history shows these simulated changes.
-
-[Official Google Chrome installation instructions](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid&hl=en-001)
-
-On iOS 16.4 or later, open the site in Safari, select the Share menu and **Add to Home Screen**. Open the installed web app before enabling notifications and running the same test.
-
-Live journey checks run in the background every five minutes. Alert delivery depends on the phone's Web Push support, permission, network connectivity and operating system. Pause or remove a watch, or disable its notifications, at any time.
 
 ## Developer setup
 
@@ -91,6 +73,8 @@ npm.cmd run dev
 Open the address printed by Vite. The browser replay requires no credentials. `npm.cmd run build` type-checks the frontend and builds the static site. `npm.cmd run build:backend` compiles the TypeScript Lambda sources to `backend/dist`.
 
 ### Replay scenarios
+
+The [developer replay](https://demo.djrdxmb87nyao.amplifyapp.com/?demo=1) uses a fixed fictional timetable to test transfer calculations and notification transitions. Passenger journey protection uses live RailRadar data. Use the developer replay to verify the cases below. The phone's Web Push subscription can also be tested using **Test mobile alerts with a practice connection** when a live journey is unavailable.
 
 - On time — 17:40 ETA, 18:00 departure and 12-minute walk leave eight minutes.
 - Fog delay — the new 17:53 ETA leaves the passenger five minutes short. FM203 at 18:03 is too early and FM304 at 19:10 is the earliest feasible later option.
@@ -127,6 +111,27 @@ Run the smoke test in a separate terminal once SAM’s HTTP server is listening.
 
 Stop the servers with Ctrl+C and run `docker compose -f infrastructure/compose.yaml down` from the repository root when finished.
 
+### How the alerts work
+
+The app compares the estimated arrival of the first train with the estimated departure of the second at the interchange. The available transfer margin equals departure minus arrival minus the passenger's walking time and safety buffer. A fresh delay to the second train can increase that margin. An old or missing onward estimate cannot grant extra time, and marks the result uncertain. Live observations older than fifteen minutes are treated as stale.
+
+| Condition | Alert behavior |
+| --- | --- |
+| Comfortable transfer margin | No alert |
+| Less than five minutes of margin | Early warning within 45 minutes of transfer, or after two distinct fresh risky observations |
+| Negative margin using fresh timings | Connection risk alert with a provisional alternative if available |
+| Missing or stale information near the transfer | One uncertainty heads-up per episode |
+| Confirmed cancellation or departure | Immediate provider-status notification; ask the passenger to check alternatives if they have not boarded |
+| Material improvement from a fresh onward delay | More-time-to-connect alert, once in a risk episode |
+| Two distinct fresh observations show recovery | Recovery alert and rearm the risk episode |
+| New actionable earlier interchange or near-term platform change | Updated guidance without repeating the same alert |
+
+### Weather-based fog risk
+
+The connection planner samples up to three upcoming station areas per train using route coordinates provided by RailRadar. It requests hourly forecast visibility, weather code, temperature, humidity and wind from [Open-Meteo](https://open-meteo.com/en/docs), then compares weather at the expected passage hour. Visibility below 200 metres is high forecast risk. Visibility below 1 km or explicit forecast fog codes indicate elevated risk. Otherwise usable forecast visibility indicates low risk for the sampled area. Missing data is unknown. These thresholds are informed by [India Meteorological Department visibility guidance](https://rmcnewdelhi.imd.gov.in/rwfc/uploads/ncr_forecast.pdf#page=2).
+
+The app displays both trains' forecast risk and actual railway updates separately. There is no arbitrary fog-delay penalty: the provider's estimated times determine the connection calculation. Fog risk gives additional context before an approaching disruption, and the future ML-ready approach would require observed per-run delays matched to historical weather.
+
 ## AWS architecture
 
 | Service | Responsibility |
@@ -134,13 +139,16 @@ Stop the servers with Ctrl+C and run `docker compose -f infrastructure/compose.y
 | Amplify Hosting | TypeScript/React progressive web app over HTTPS |
 | Cognito user pool | Email sign-in using an OAuth authorization code with PKCE |
 | API Gateway HTTP API | Public `/evaluate` and JWT-protected live journey and watch endpoints |
-| Lambda | Replay evaluation, station and train search, live rescue, station board, reliability, AI Travel Guide and watch operations |
+| Lambda | Replay evaluation, station and train search, live rescue, station board, reliability, AI Travel Guide, watch operations and notification relay |
 | DynamoDB | Demo timetable and private, expiring journey watches indexed by next check time |
 | EventBridge Scheduler | Invokes the monitor Lambda every five minutes to check due live journeys |
+| SNS | Private alert events from the journey monitor and authenticated API to the Web Push relay |
 | Secrets Manager | RailRadar API credentials, Web Push VAPID settings and an optional Gemini API key |
 | Web Push | Opt-in mobile and desktop browser notifications |
 
 Private watches are keyed by the authenticated Cognito user. Lambda access is scoped to the specific tables, due index, and existing secrets. The public replay Lambda can read only the `WINTER_DEMO` fixture. The scheduled monitor queries the due-watch index instead of scanning the watch table.
+
+Notification events are saved in the private watch before the API or monitor publishes an opaque watch identifier and alert identifier to a standard SNS topic. An SNS-subscribed Lambda uses a conditional DynamoDB claim before sending a Web Push notification to the saved device. Duplicate SNS events cannot automatically retry an already-attempted push. Queue failures remain visible and eligible for retry during a later watch check. A mobile test alert follows the same flow, so the alert history distinguishes queued, sent and unknown delivery outcomes. The SNS topic uses Lambda delivery only and requires no SMS or email subscription. Its usage counts toward the existing AWS Free plan credits.
 
 Name-based search runs in the existing authenticated Guardian Lambda and uses the existing RailRadar API credential. It needs no additional AWS service or infrastructure resource.
 

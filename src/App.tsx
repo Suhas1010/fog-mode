@@ -70,6 +70,6 @@ function Replay({onLive}:{onLive:()=>void}) {
 }
 
 export default function App() {
-  const [live,setLive]=useState(Boolean(import.meta.env.VITE_COGNITO_CLIENT_ID)||new URLSearchParams(location.search).has('watch')||new URLSearchParams(location.search).has('code'));
-  return live?<TravelGuardian onReplay={()=>setLive(false)}/>:<Replay onLive={()=>setLive(true)}/>;
+  const [live,setLive]=useState(!new URLSearchParams(location.search).has('demo'));
+  return live?<TravelGuardian onReplay={()=>setLive(false)}/>:<Replay onLive={()=>{history.replaceState(null,'','/');setLive(true);}}/>;
 }
