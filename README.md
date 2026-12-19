@@ -22,7 +22,7 @@ Open the app and select **Plan my trip · Sign in** with your email address. The
 
 1. Under **Plan your journey**, choose **AI Travel Guide**. Pick your departure and destination stations and the travel date.
 2. Select your travel priority, such as arriving as early as possible or choosing lower-risk connections. Add an arrival deadline, transfer preference or concern about timing and delays if useful.
-3. Select **Get my travel plan**. Review the suggested train or connection, its alternatives, deadline comparison and the practical next steps. The plan identifies its sources and shows whether Gemini AI or RailRadar rules were used.
+3. Select **Get my travel plan**. Review the suggested train or connection, its alternatives, deadline comparison, suggested time to reach the boarding station and practical next steps. The station arrival suggestion uses a 30-minute buffer before scheduled departure. The plan identifies its sources and shows whether Gemini AI or RailRadar rules were used.
 4. Select **View trains and live status** for a direct option or **Protect this connection** for a connecting option. Confirm the date and train details before activating your journey watch.
 
 ### Find a direct train
@@ -216,5 +216,7 @@ Google Free tier limits vary by project and model. Check the available quota in 
 ## Staging verification
 
 The hackathon staging app is available at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/). The AWS stack and Amplify production deployment completed successfully. The app, manifest, service worker and mobile icon returned HTTP 200. The deployed Lambda successfully retrieved a RailRadar station board, evaluated a live connection, returned historical reliability samples, and created a simulated risk alert in a private notification rehearsal. The expanded journey search returned 14 route matches for Delhi to Patna on December 18, 2026, including scheduled, departed, cancelled and non-running services. Live status checks verified both a completed train with a route and a cancelled train with no available route updates. The redesigned landing page was inspected at desktop and mobile viewport sizes. Physical-device push delivery requires the mobile test above.
+
+The AI Travel Guide was tested end to end in AWS with the Gemini 3.5 Flash-Lite model, RailRadar's dated timetable and journey planner, and the Open-Meteo visibility forecast. The December 20 Delhi–Patna sample returned eight ranked alternatives and a valid AI recommendation. The API rejected unauthenticated guide requests. The AI Studio project was independently verified to be on the Free tier with billing disabled. All 27 automated backend tests passed.
 
 Staging is running on an active AWS Free account plan. AWS automatically expires the Free plan after six months or when its credits run out. Keep the account on the Free plan and monitor the remaining credits in the AWS Billing and Cost Management console. See [AWS Free plan details](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html).

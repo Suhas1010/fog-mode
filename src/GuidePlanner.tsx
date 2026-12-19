@@ -60,6 +60,9 @@ export default function GuidePlanner({onFindTrains,onProtect}:{onFindTrains:(rou
 
 function GuideResult({answer,submitted,onFindTrains,onProtect}:{answer:GuideAnswer;submitted:RouteSelection|null;onFindTrains:(route:RouteSelection)=>void;onProtect:(selection?:ProtectedSelection)=>void}){
   const ranked=answer.options.slice().sort((a,b)=>Number(b.id===answer.recommendedId)-Number(a.id===answer.recommendedId));
+  const firstLeg=ranked.find(option=>option.id===answer.recommendedId)?.legs[0];
+  const scheduledDeparture=firstLeg?.scheduledDeparture;
+  const stationArrival=scheduledDeparture&&Number.isFinite(Date.parse(scheduledDeparture))?new Date(Date.parse(scheduledDeparture)-30*60_000).toISOString():null;
   return <><div className="answer-top"><h2>Your travel guide</h2><span className="guide-mode">{answer.mode==='gemini'?'Gemini AI':'RailRadar rules'}</span></div>
     <p className="guide-summary">{answer.summary}</p>
     <p className="muted">Rail information retrieved {time(answer.retrievedAt)} IST. Confirm tickets and station information before purchase or boarding.</p>
@@ -70,6 +73,7 @@ function GuideResult({answer,submitted,onFindTrains,onProtect}:{answer:GuideAnsw
     <div className="guide-itinerary">{ranked.map(option=><article className={'guide-option '+(option.id===answer.recommendedId?'recommended-guide':'')} key={option.id}>
       <div className="answer-top"><strong>{option.id===answer.recommendedId?'Suggested plan':option.kind==='direct'?'Alternative direct train':'Alternative connection'}</strong><span className="train-status">{plain(option.risk)}</span></div>
       <p>{option.reason}</p>{option.meetsScheduledDeadline!=null&&<p className="muted">{option.meetsScheduledDeadline?'Scheduled to arrive before your deadline.':'Scheduled to arrive after your deadline.'} Actual arrival may change.</p>}
+      {option.id===answer.recommendedId&&stationArrival&&firstLeg&&<div className="recovery-summary"><strong>{Date.parse(stationArrival)>Date.now()?`Aim to reach ${firstLeg.originName??firstLeg.origin} by ${time(stationArrival)} IST`:'Check your train and boarding station now'}</strong><p>Suggested 30-minute station buffer before scheduled departure. Allow extra time for local travel, security, luggage and finding your platform.</p></div>}
       {option.legs.map((leg,index)=><div key={leg.number+leg.origin+index} className="guide-leg"><strong>{leg.number} · {leg.name}</strong><div className="guide-leg-route"><span>{leg.originName??leg.origin} ({leg.origin})<small>Depart {time(leg.departure??leg.scheduledDeparture)}</small></span><span aria-hidden="true">→</span><span>{leg.destinationName??leg.destination} ({leg.destination})<small>Arrive {time(leg.arrival??leg.scheduledArrival)}</small></span></div><small className="muted">{plain(leg.liveStatus)} · {plain(leg.departureProvenance)} departure · Scheduled destination arrival</small></div>)}
       {option.kind==='connection'&&<><p className="muted">{option.transferMinutes!=null?option.transferMinutes+' minute planned transfer window. ':''}Check the connection with current train origin dates before you travel.</p><button onClick={()=>{const [a,b]=option.legs;if(a&&b)onProtect({incomingNumber:a.number,incomingDate:a.date??'',onwardNumber:b.number,onwardDate:b.date??'',interchange:a.destination,destination:b.destination,transferMinutes:12});else onProtect();}}>Protect this connection</button></>}
       {option.kind==='direct'&&submitted&&<button onClick={()=>onFindTrains(submitted)}>View trains and live status</button>}
