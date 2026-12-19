@@ -5,7 +5,7 @@ export type Station={code:string;name:string;city?:string};
 type TrainChoice={number:string;name:string;sourceName?:string;destinationName?:string};
 type SearchTrain={number:string;name:string;origin:string;originName:string;destination:string;destinationName:string;date:string;scheduledDeparture:string|null;scheduledArrival:string|null;departure:string|null;arrival:string|null;departureProvenance:string;liveStatus:string;delayMinutes:number|null};
 type Stop={sequence:number;code:string;name:string;status:string;scheduledArrival:string|null;scheduledDeparture:string|null;arrival:string|null;departure:string|null;provenance:string;platform:string|null;cancelled?:boolean};
-type TrainRun={number:string;name:string;date:string;observedAt:string|null;trackingMode:string;cancelled:boolean;stops:Stop[];originStop:Stop|null;destinationStop:Stop|null};
+type TrainRun={number:string;name:string;date:string;observedAt:string|null;trackingMode:string;cancelled:boolean;status?:string;routeVerified?:boolean;nextDates?:string[];stops:Stop[];originStop:Stop|null;destinationStop:Stop|null};
 
 const known:Station[]=[
   {code:'NDLS',name:'New Delhi',city:'Delhi'},{code:'PNBE',name:'Patna Junction',city:'Patna'},
@@ -75,6 +75,13 @@ const corridors=[
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const time=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'Unavailable';
 const plain=(value:string)=>value?.replaceAll('_',' ').replaceAll('-',' ')??'unknown';
+const isInactive=(train:SearchTrain)=>['cancelled','not-running'].includes(train.liveStatus);
+const serviceLabel=(status:string)=>({
+  upcoming:'Upcoming departure',departed:'Already departed',scheduled:'Scheduled',
+  cancelled:'Cancelled', 'not-running':'Does not run on date',running:'Running',
+  'in-transit':'In transit',arrived:'Arrived'
+}[status]??plain(status));
+
 
 export default function DirectPlanner(){
   const [origin,setOrigin]=useState<Station|null>(known[0]);
@@ -101,6 +108,25 @@ export default function DirectPlanner(){
     try{setRun(await guardianRequest('/live/train','POST',{number:train.number,date:train.date,origin:train.origin,destination:train.destination}));}
     catch(err){setError(err instanceof Error?err.message:'Train status is unavailable.');}finally{setBusy(false);}
   }
+  const operating=trains?.filter(train=>!isInactive(train))??[];
+  const inactive=trains?.filter(isInactive)??[];
+  function renderTrain(train:SearchTrain){
+    const unavailable=isInactive(train);
+    return <article className={'train-card '+(unavailable?'inactive-train':'')} key={train.number+train.date+train.origin+train.destination}>
+      <div className="answer-top"><div><h3>{train.name}</h3><p className="muted">#{train.number}</p></div><span className={'train-status '+(unavailable?'status-inactive':'')}>{serviceLabel(train.liveStatus)}</span></div>
+      <div className="train-route"><div><strong>{time(train.scheduledDeparture??train.departure)}</strong><span>{train.originName??train.origin} ({train.origin})</span><small>Scheduled departure</small></div><span aria-hidden="true">→</span><div><strong>{time(train.scheduledArrival??train.arrival)}</strong><span>{train.destinationName??train.destination} ({train.destination})</span><small>Scheduled arrival</small></div></div>
+      {!unavailable&&train.departureProvenance!=='scheduled'&&<p>Latest departure estimate {time(train.departure)}{train.delayMinutes!=null?' · '+train.delayMinutes+' min delay':''}</p>}
+      {train.liveStatus==='not-running'?<p className="muted">This service follows a different operating schedule. Try another travel date.</p>:<>
+        {train.liveStatus==='cancelled'&&<p className="cancelled-note">RailRadar reports this service as cancelled. Choose another train and confirm with railway announcements.</p>}
+        <button type="button" disabled={busy} onClick={()=>status(train)}>{busy&&selected===train?'Loading status…':train.liveStatus==='cancelled'?'View cancellation details':'View train status'}</button>
+        {run&&selected===train&&<div className="train-details">
+          <div className="answer-top"><h3>{run.status==='not-running'?'Does not run on this date':run.cancelled||run.status==='cancelled'||train.liveStatus==='cancelled'?'Service cancelled':'Train status'}</h3><button type="button" disabled={busy} onClick={()=>status(train)}>Refresh</button></div>
+          <p className="muted">Origin date {run.date} · Last update {time(run.observedAt)} · {plain(run.trackingMode)}</p>
+          {run.stops?.length?<div className="run-stops">{run.stops.map(stop=><div key={stop.code+stop.sequence} className={'run-stop '+([train.origin,train.destination].includes(stop.code)?'selected-stop':'')}><strong>{stop.name} ({stop.code})</strong><span>{plain(stop.status)} · Platform {stop.platform??'unknown'}</span><small>Scheduled {time(stop.scheduledArrival??stop.scheduledDeparture)}{stop.arrival||stop.departure?' · Latest '+time(stop.arrival??stop.departure)+' ('+plain(stop.provenance)+')':''}</small></div>)}</div>:<p className="muted">{run.status==='not-running'?'This train is not scheduled to operate on the selected date. '+(run.nextDates?.length?'Next available origin dates: '+run.nextDates.join(', '):'Try a different date.'):run.cancelled||run.status==='cancelled'||train.liveStatus==='cancelled'?'No live stops are available for this cancelled service.':run.routeVerified===false?'The provider has no route updates for this service yet. Check again closer to departure.':'The provider has no live stop updates for this service yet. Check again closer to departure.'}</p>}
+        </div>}
+      </>}
+    </article>;
+  }
   return <section className="direct-planner">
     <div className="card direct-search">
       <h2>Find a train</h2><p className="muted">Choose where you're starting, where you're going, and your travel date.</p>
@@ -110,6 +136,15 @@ export default function DirectPlanner(){
       <div className="corridors"><h3>Routes with previously reported winter fog disruption</h3><div className="corridor-options">{corridors.map(route=><div key={route.title}><button type="button" onClick={()=>{setOrigin(known.find(s=>s.code===route.origin)!);setDestination(known.find(s=>s.code===route.destination)!);setCity(true);}}>{route.title}</button><a href={route.source} target="_blank" rel="noreferrer">News report ↗</a></div>)}</div><p className="muted">Historical reports highlight these winter routes. Current train delays can have many causes.</p></div>
     </div>
     {error&&<div className="error" role="alert">{error}</div>}
-    {trains!==null&&<div className="card direct-results"><div className="answer-top"><div><h2>{trains.length} matching {trains.length===1?'train':'trains'}</h2><p className="muted">{searched} · RailRadar · IST</p></div></div>{trains.length===0?<p>No direct trains found for this date. Try nearby stations or another date.</p>:trains.map(train=><article className="train-card" key={train.number+train.date+train.origin+train.destination}><div className="answer-top"><div><h3>{train.name}</h3><p className="muted">#{train.number}</p></div><span className="train-status">{plain(train.liveStatus)}</span></div><div className="train-route"><div><strong>{time(train.scheduledDeparture??train.departure)}</strong><span>{train.originName??train.origin} ({train.origin})</span><small>Scheduled departure</small></div><span aria-hidden="true">→</span><div><strong>{time(train.scheduledArrival??train.arrival)}</strong><span>{train.destinationName??train.destination} ({train.destination})</span><small>Scheduled arrival</small></div></div>{train.departureProvenance!=='scheduled'&&<p>Latest departure estimate {time(train.departure)}{train.delayMinutes!=null?' · '+train.delayMinutes+' min delay':''}</p>}<button type="button" disabled={busy} onClick={()=>status(train)}>{busy&&selected===train?'Loading status…':'View train status'}</button>{run&&selected===train&&<div className="train-details"><div className="answer-top"><h3>{run.cancelled?'Service cancelled':'Train status'}</h3><button type="button" disabled={busy} onClick={()=>status(train)}>Refresh</button></div><p className="muted">Origin date {run.date} · Last update {time(run.observedAt)} · {plain(run.trackingMode)}</p><div className="run-stops">{run.stops.map(stop=><div key={stop.code+stop.sequence} className={'run-stop '+([train.origin,train.destination].includes(stop.code)?'selected-stop':'')}><strong>{stop.name} ({stop.code})</strong><span>{plain(stop.status)} · Platform {stop.platform??'unknown'}</span><small>Scheduled {time(stop.scheduledArrival??stop.scheduledDeparture)}{stop.arrival||stop.departure?' · Latest '+time(stop.arrival??stop.departure)+' ('+plain(stop.provenance)+')':''}</small></div>)}</div></div>}</article>)}<p className="muted">Check ticket availability and platform details before travel.</p></div>}
+    {trains!==null&&<div className="card direct-results">
+      <h2>{trains.length} {trains.length===1?'train matches':'trains match'} this route</h2>
+      <p className="muted">{searched} · RailRadar · IST</p>
+      {trains.length===0?<p>No matching direct trains. Try nearby stations or another date.</p>:<>
+        <p>{operating.length} {operating.length===1?'service':'services'} scheduled or operating on this date. {inactive.length>0&&<>{inactive.length} cancelled or not running shown below.</>}</p>
+        {operating.length>0?<div>{operating.map(renderTrain)}</div>:<p className="muted">No operating services are available for this search date.</p>}
+        {inactive.length>0&&<section className="inactive-section"><h3>Cancelled or not running on this date</h3>{inactive.map(renderTrain)}</section>}
+      </>}
+      <p className="muted">Check ticket availability and platform details before travel.</p>
+    </div>}
   </section>;
 }

@@ -1,23 +1,31 @@
 # Fog Mode
 
-Fog Mode is a winter railway travel companion for passengers in India. Search by station or train name to explore routes and check live train status. When a delayed train threatens a connection, Travel Guardian uses RailRadar's current train observations, the onward departure and your walking time to assess whether you can reach the next train. It searches for recovery routes and can suggest changing at an earlier station if that provides a better connection. Save a connection to receive alerts when its outlook changes, even when the app is closed.
+Fog Mode helps railway passengers in India answer two everyday questions. When will my train reach my station, and what can I do if a delay threatens my next train?
 
 [Open the Fog Mode staging app](https://demo.djrdxmb87nyao.amplifyapp.com/)
 
+## Why we built Fog Mode
+
+Winter fog regularly disrupts train services in northern India. For passengers who need to change trains, a delay can mean missing an onward service, waiting hours at a station or having to find another route on short notice.
+
+Imagine that your first train was expected to arrive at 5:40 pm and your next train departs at 6 pm. With a 12-minute walk between platforms, you initially have eight minutes to spare. A delay of 13 minutes puts that connection at risk. Fog Mode estimates your remaining transfer time, checks for alternative trains and can identify an earlier station where changing trains could get you to your destination sooner.
+
+Travel Guardian uses current observations from RailRadar to monitor a saved connection and can send mobile alerts as the outlook changes. Passengers can use this information to decide whether to stay on their train, prepare for the transfer or check another route. Fog Mode also offers direct train search for passengers whose journeys do not involve a change.
+
 ## How to use Fog Mode
 
-Open the app and select **Sign in or create account** with your email address.
+Open the app and select **Find trains · Sign in** with your email address. Choose a direct train search if you only need one train, or protect a connecting journey if your trip involves two trains. To explore a simulated example before signing in, select **Try the demo**.
 
 ### Find a direct train
 
-1. Open **Find a direct train**.
+1. Under **Plan your journey**, choose **Direct train**.
 2. Type your departure city or station name in **From** and your destination in **To**, then choose the matching suggestions. You can also select one of the four winter corridor presets.
 3. Pick the date you plan to board and select **Find direct trains**. Keep the nearby-stations option enabled to include other stations in those cities.
-4. Choose **View train status** on a result to see the service's observed status, stations, scheduled times, latest estimates and known platforms. Use **Refresh** to check again.
+4. Choose **View train status** to see the service's observed status, stations, scheduled times, latest estimates and known platforms. Use **View cancellation details** if a service is marked cancelled. Use **Refresh** to check again.
 
 ### Protect a connecting journey
 
-1. Open **Protect a connection** and choose your incoming and onward services by train name or number.
+1. Under **Plan your journey**, choose **Connecting journey** and select your incoming and onward services by train name or number.
 2. Enter the dates when each train started at its first station, which can differ from your boarding date for overnight services. Select your interchange and final destination by station name.
 3. Set the walking minutes you need between trains and select **Find recovery options**. Compare the connection outlook and recovery trains by arrival time or transfer buffer. If an earlier change is suggested, review the train and ticket information before deciding where to alight.
 4. Select **Protect this journey** to save the watch. Enable notifications on your phone to receive changes to the connection outlook.
@@ -47,7 +55,7 @@ Fog Mode is an installable progressive web app (PWA). It runs through the browse
 2. Tap the three-dot menu next to the address bar.
 3. Choose **Install and create shortcut**, then **Install**. Depending on the Chrome version, the command may appear as **Install app** or **Add to Home screen**.
 4. Follow the prompts and open Fog Mode from your phone's home screen.
-5. Sign in to Travel Guardian and open **Protect a connection**. Save a live journey or choose **Create private notification rehearsal**.
+5. Sign in and open **Connecting journey**. Save a live journey or choose **Create private notification rehearsal**.
 6. Choose **Enable mobile notifications** and tap **Allow** when Chrome requests permission.
 7. Select **Send test alert**. Check the notification shade, including after switching away from the app.
 8. For the private rehearsal, select **Simulate fog risk**, then **Simulate recovery**. The alert history shows these simulated changes.
@@ -173,6 +181,6 @@ Build using `npm.cmd run build` and publish the contents of `dist/` to Amplify H
 
 ## Staging verification
 
-The hackathon staging app is available at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/). On December 18, 2026, the AWS stack completed its update and Amplify published a production build. The app, manifest, service worker and mobile icon returned HTTP 200. The deployed Lambda successfully retrieved a RailRadar station board, evaluated a live connection, returned historical reliability samples, and created a simulated risk alert in a private notification rehearsal. Physical-device push delivery requires the mobile test above.
+The hackathon staging app is available at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/). The AWS stack and Amplify production deployment completed successfully. The app, manifest, service worker and mobile icon returned HTTP 200. The deployed Lambda successfully retrieved a RailRadar station board, evaluated a live connection, returned historical reliability samples, and created a simulated risk alert in a private notification rehearsal. The expanded journey search returned 14 route matches for Delhi to Patna on December 18, 2026, including scheduled, departed, cancelled and non-running services. Live status checks verified both a completed train with a route and a cancelled train with no available route updates. The redesigned landing page was inspected at desktop and mobile viewport sizes. Physical-device push delivery requires the mobile test above.
 
 Staging is running on an active AWS Free account plan. AWS automatically expires the Free plan after six months or when its credits run out. Keep the account on the Free plan and monitor the remaining credits in the AWS Billing and Cost Management console. See [AWS Free plan details](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html).
