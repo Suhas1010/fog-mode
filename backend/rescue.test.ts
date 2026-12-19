@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {findLiveRescue, rankRescueOptions} from './rescue.js';
-import {normalizeRailRadarAlternatives, normalizeRailRadarRun, normalizeReliability, normalizeStationSearch, normalizeTrainSearch, normalizeDirectTrain, stationSearchQuery, createRailRadarClient} from './railradar.js';
+import {normalizeRailRadarAlternatives, normalizeRailRadarRun, normalizeReliability, normalizeStationSearch, normalizeTrainSearch, normalizeDirectTrain, stationSearchQuery, createRailRadarClient, TrainNotRunningError} from './railradar.js';
 
 const date='2026-12-19';
 const at=time=>`${date}T${time}:00+05:30`;
@@ -101,4 +101,20 @@ test('direct status selects ordered requested halts and retains live provenance'
   assert.equal(result.destinationStop.arrival,at('17:05'));
   assert.equal(result.observedAt,at('16:51'));
   assert.throws(()=>normalizeDirectTrain(incoming,'12345',date,'CNB','LKO'));
+});
+
+test('cancelled direct train with no route reports cancellation without verifying selected stations',()=>{
+  const cancelled={...incoming,data:{...incoming.data,status:'cancelled',trackingMode:'none',exceptions:[{type:'CANCELLED'}],route:[]}};
+  const result=normalizeDirectTrain(cancelled,'12345',date,'DLI','PNBE');
+  assert.equal(result.cancelled,true);
+  assert.equal(result.status,'cancelled');
+  assert.equal(result.routeVerified,false);
+  assert.equal(result.originStop,null);
+  assert.equal(result.destinationStop,null);
+  assert.deepEqual(result.stops,[]);
+});
+
+test('provider not-running response retains only valid suggested origin dates',async()=>{
+  const client=createRailRadarClient('test-key',{fetcher:async()=>new Response(JSON.stringify({success:false,error:{code:'TRAIN_NOT_RUNNING',details:{candidates:[{journeyDate:'2026-12-21'},{journeyDate:'invalid'}]}}}),{status:422})});
+  await assert.rejects(client.liveTrain('19313',date),error=>error instanceof TrainNotRunningError && error.nextDates.join(',')==='2026-12-21');
 });

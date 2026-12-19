@@ -12,6 +12,12 @@ export class ProviderError extends Error {
   }
 }
 
+export class TrainNotRunningError extends InputError {
+  constructor(readonly nextDates: string[]) {
+    super('This train does not run on the selected origin date.');
+  }
+}
+
 export function timestamp(value: unknown): string | null {
   return typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value)) ? value : null;
 }
@@ -71,6 +77,14 @@ export function createRailRadarClient(apiKey, {fetcher = fetch, cacheMs = 120_00
       throw new ProviderError('RailRadar request limit reached. Please try again later.', 429);
     }
     if (!response.ok) {
+      if (response.status === 422) {
+        const error = await response.json().catch(()=>null);
+        if (error?.error?.code==='TRAIN_NOT_RUNNING') {
+          const candidates=error.error.details?.candidates;
+          const nextDates=Array.isArray(candidates)?candidates.map(item=>item.journeyDate).filter(validDate).slice(0,5):[];
+          throw new TrainNotRunningError(nextDates);
+        }
+      }
       if ([400,404,422].includes(response.status)) throw new InputError('RailRadar could not find that train, station or travel date.');
       throw new ProviderError('RailRadar could not return the requested information.');
     }
@@ -124,8 +138,12 @@ export function normalizeDirectTrain(envelope, number:string,date:string,origin?
   const run=normalizeRailRadarRun(envelope,number,date);
   const originStop=origin ? run.stops.find(stop=>stop.code===origin) : run.stops[0];
   const destinationStop=destination ? run.stops.find(stop=>stop.code===destination && (!originStop || stop.sequence>originStop.sequence)) : run.stops.at(-1);
+  if ((run.cancelled || ['not-running','not_running','not running'].includes(run.status)) && (!originStop || !destinationStop || originStop.sequence>=destinationStop.sequence)) {
+    return {...run,source:'RailRadar',origin:origin??null,destination:destination??null,originStop:null,destinationStop:null,routeVerified:false};
+  }
+  if (!run.stops.length) throw new ProviderError('RailRadar has no route details for this train instance.');
   if(!originStop || !destinationStop || originStop.sequence>=destinationStop.sequence) throw new InputError('The chosen train does not serve those stations in that order.');
-  return {...run,source:'RailRadar',origin:originStop.code,destination:destinationStop.code,originStop,destinationStop};
+  return {...run,source:'RailRadar',origin:originStop.code,destination:destinationStop.code,originStop,destinationStop,routeVerified:true};
 }
 
 export function normalizeReliability(envelope, request) {
@@ -149,7 +167,8 @@ export function normalizeRailRadarRun(envelope, expectedNumber, expectedDate) {
   const data = envelope.data;
   if (String(data.trainNumber) !== expectedNumber || data.startDate !== expectedDate || !Array.isArray(data.route)) throw new ProviderError('RailRadar returned a different or incomplete service instance.');
   const observedAt = timestamp(data.lastUpdatedAt);
-  const cancelled = data.status === 'cancelled' || data.exceptions?.some(item => item.type === 'cancelled' || item.type === 'cancellation');
+  const status=typeof data.status==='string'?data.status.toLowerCase():'unknown';
+  const cancelled = status === 'cancelled' || Boolean(data.exceptions?.some(item => ['cancelled','cancellation'].includes(String(item.type).toLowerCase())));
   const stops = data.route.filter(stop => stop.isHalt === true && Number.isInteger(stop.sequence)).map(stop => ({
     code:stop.stationCode, name:stop.stationName, sequence:stop.sequence,
     status:stop.status,
@@ -164,7 +183,7 @@ export function normalizeRailRadarRun(envelope, expectedNumber, expectedDate) {
     number:expectedNumber, date:expectedDate, name:data.trainName ?? expectedNumber,
     id:`${expectedNumber}@${expectedDate}`, observedAt,
     retrievedAt:timestamp(envelope.meta?.timestamp), trackingMode:data.trackingMode ?? 'unknown',
-    cancelled, currentSequence:data.currentLocation?.sequence ?? null, stops
+    status,cancelled, currentSequence:data.currentLocation?.sequence ?? null, stops
   };
 }
 

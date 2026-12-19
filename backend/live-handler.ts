@@ -1,5 +1,5 @@
 import { InputError } from './engine.js';
-import { ProviderError, normalizeStationBoard, validateLiveRequest, normalizeReliability, searchQuery, stationSearchQuery, normalizedStationCode, normalizeStationSearch, normalizeTrainSearch, normalizeRailRadarAlternatives, normalizeDirectTrain, validDate } from './railradar.js';
+import { ProviderError, TrainNotRunningError, normalizeStationBoard, validateLiveRequest, normalizeReliability, searchQuery, stationSearchQuery, normalizedStationCode, normalizeStationSearch, normalizeTrainSearch, normalizeRailRadarAlternatives, normalizeDirectTrain, validDate } from './railradar.js';
 import { findLiveRescue } from './rescue.js';
 import { railRadar, vapid } from './config.js';
 import { validatePushSubscription } from './guardian.js';
@@ -46,7 +46,12 @@ export async function handler(event) {
     if(route==='/live/train' && method==='POST') {
       if(typeof body.number!=='string' || !/^\d{5,6}$/.test(body.number) || !validDate(body.date)) throw new InputError('Select a valid train number and origin date.');
       const origin=body.origin?normalizedStationCode(body.origin):undefined, destination=body.destination?normalizedStationCode(body.destination):undefined;
-      return response(200,normalizeDirectTrain(await (await railRadar()).liveTrain(body.number,body.date),body.number,body.date,origin,destination));
+      try {
+        return response(200,normalizeDirectTrain(await (await railRadar()).liveTrain(body.number,body.date),body.number,body.date,origin,destination));
+      } catch (error) {
+        if(error instanceof TrainNotRunningError) return response(200,{number:body.number,name:body.number,date:body.date,origin:origin??null,destination:destination??null,source:'RailRadar',status:'not-running',cancelled:false,trackingMode:'none',observedAt:null,retrievedAt:null,stops:[],originStop:null,destinationStop:null,routeVerified:false,nextDates:error.nextDates});
+        throw error;
+      }
     }
     if(route==='/live/board' && method==='POST') {
       if(typeof body.station!=='string'||!/^[A-Z0-9]{2,10}$/.test(body.station)) throw new InputError('Enter a valid station code.');
