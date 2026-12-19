@@ -45,11 +45,13 @@ export function validateLiveRequest(input) {
   if (!validDate(input.incomingDate) || !validDate(input.onwardDate)) throw new InputError('Enter valid train origin dates.');
   if (!station(input.interchange) || !station(input.destination) || input.interchange === input.destination) throw new InputError('Enter different interchange and destination station codes.');
   if (!Number.isInteger(input.transferMinutes) || input.transferMinutes < 1 || input.transferMinutes > 60) throw new InputError('Walking time must be a whole number from 1 to 60.');
+  const safetyBufferMinutes=input.safetyBufferMinutes??0;
+  if(!Number.isInteger(safetyBufferMinutes)||safetyBufferMinutes<0||safetyBufferMinutes>60) throw new InputError('Safety buffer must be a whole number from 0 to 60.');
   return {
     incomingNumber:input.incomingNumber, incomingDate:input.incomingDate,
     onwardNumber:input.onwardNumber, onwardDate:input.onwardDate,
     interchange:input.interchange, destination:input.destination,
-    transferMinutes:input.transferMinutes
+    transferMinutes:input.transferMinutes,safetyBufferMinutes
   };
 }
 
@@ -96,7 +98,7 @@ export function createRailRadarClient(apiKey, {fetcher = fetch, cacheMs = 120_00
   }
 
   return {
-    liveTrain:(number, date) => get(`/trains/${encodeURIComponent(number)}/live?date=${date}&haltsOnly=true`),
+    liveTrain:(number, date) => get(`/trains/${encodeURIComponent(number)}/live?date=${date}&haltsOnly=true&includeCoordinates=true`),
     alternatives:(from, to, date) => get(`/trains/between/${encodeURIComponent(from)}/${encodeURIComponent(to)}?date=${date}&live=true`),
     searchStations:(query:string) => get(`/lookup/search/stations?q=${encodeURIComponent(query)}&limit=30`),
     searchTrains:(query:string) => get(`/lookup/search/trains?q=${encodeURIComponent(query)}&limit=12`),
@@ -178,6 +180,8 @@ export function normalizeRailRadarRun(envelope, expectedNumber, expectedDate) {
     arrival: ['observed','predicted'].includes(stop.provenance) ? timestamp(stop.actualArrival) : null,
     departure: ['observed','predicted'].includes(stop.provenance) ? timestamp(stop.actualDeparture) : null,
     provenance:stop.provenance ?? 'unknown', platform:stop.platform ?? null,
+    lat:Number.isFinite(stop.lat??stop.latitude)?(stop.lat??stop.latitude):null,
+    lng:Number.isFinite(stop.lng??stop.longitude)?(stop.lng??stop.longitude):null,
     observedAt, cancelled:cancelled || stop.status === 'cancelled', departed:stop.status === 'departed'
   })).sort((a,b)=>a.sequence-b.sequence);
   return {

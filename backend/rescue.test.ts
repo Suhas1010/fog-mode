@@ -20,7 +20,7 @@ const input={incomingNumber:'12345',incomingDate:date,onwardNumber:'23456',onwar
 
 test('live rescue uses both train reports and finds an earlier escape that saves 150 minutes',async()=>{
   const client={remaining:499,liveTrain:async number=>number==='12345'?incoming:onward,alternatives:async station=>({data:{trains:station==='ON'?[option('ON','34567','17:10','19:50'),option('ON','45678','17:25','20:00')]:[option('CNB','56789','19:10','22:30')]}})};
-  const result=await findLiveRescue(client,input,now);
+  const result=await findLiveRescue(client,input,now,null,async()=>null);
   assert.equal(result.status,'at_risk');
   assert.equal(result.marginMinutes,-5);
   assert.equal(result.simulated,false);
@@ -34,10 +34,32 @@ test('stale observations cannot recommend an earlier escape station',async()=>{
   const stale={...incoming,data:{...incoming.data,lastUpdatedAt:at('16:30')}};
   const calls=[];
   const client={remaining:10,liveTrain:async number=>number==='12345'?stale:onward,alternatives:async station=>{calls.push(station);return {data:{trains:[option('CNB','56789','19:10','22:30')]}};}};
-  const result=await findLiveRescue(client,input,now);
+  const result=await findLiveRescue(client,input,now,null,async()=>null);
   assert.equal(result.status,'uncertain');
   assert.deepEqual(calls,['CNB']);
   assert.equal(result.alternatives[0].provisional,true);
+});
+
+test('stale onward delay does not create false spare transfer time and buffer applies to rescue options',async()=>{
+  const delayed={...onward,data:{...onward.data,lastUpdatedAt:at('16:30'),route:[stop('CNB',1,null,'18:00',null,'18:30'),stop('NDLS',2,'22:00',null,'22:30',null)]}};
+  const client={remaining:10,liveTrain:async number=>number==='12345'?incoming:delayed,alternatives:async station=>({data:{trains:[option(station,'56789','19:10','22:30')]}})};
+  const result=await findLiveRescue(client,{...input,safetyBufferMinutes:5},now,null,async()=>null);
+  assert.equal(result.status,'uncertain');
+  assert.equal(result.onwardFresh,false);
+  assert.equal(result.rawMarginMinutes,20);
+  assert.equal(result.conservativeMarginMinutes,-10);
+  assert.equal(result.requiredTransferMinutes,17);
+});
+
+test('provider cancellation without route returns immediate evidence while preserving previously verified schedule',async()=>{
+  const cancelled={...onward,data:{...onward.data,status:'cancelled',route:[],exceptions:[{type:'CANCELLED'}]}};
+  const client={remaining:10,liveTrain:async number=>number==='12345'?incoming:cancelled};
+  const previous={incomingId:`12345@${date}`,onwardId:`23456@${date}`,onwardScheduledDeparture:at('18:00'),originalDestinationArrival:at('22:00')};
+  const result=await findLiveRescue(client,input,now,previous,async()=>null);
+  assert.equal(result.status,'cancelled');
+  assert.equal(result.confirmedCancellation,true);
+  assert.equal(result.onwardScheduledDeparture,at('18:00'));
+  assert.equal(result.originalDestinationArrival,at('22:00'));
 });
 
 test('normalization uses the provider observation timestamp and predicted stop times',()=>{

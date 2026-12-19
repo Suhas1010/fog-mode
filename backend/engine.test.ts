@@ -20,6 +20,14 @@ test('personal walking time and zero margin',()=>{
   assert.equal(run({transferMinutes:5}).marginMinutes,2);
   assert.equal(run({transferMinutes:7}).status,'tight');
 });
+
+test('safety buffer is explicit and reduces the available transfer margin',()=>{
+  const result=run({scenario:'on_time',safetyBufferMinutes:5});
+  assert.equal(result.marginMinutes,3);
+  assert.equal(result.requiredTransferMinutes,17);
+  assert.equal(result.status,'tight');
+  assert.throws(()=>run({safetyBufferMinutes:61}),InputError);
+});
 test('stale report and exact freshness boundary',()=>{
   assert.equal(run({scenario:'stale'}).status,'uncertain');
   assert.equal(run({scenario:'stale'}).reportAgeMinutes,16);

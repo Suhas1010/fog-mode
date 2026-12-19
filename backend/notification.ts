@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import * as webpush from 'web-push';
+import { SNSClient, PublishCommand } from '@aws-sdk/client-sns';
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { db, vapid } from './config.js';
+
+const topic=()=>process.env.ALERT_TOPIC_ARN;
+const table=()=>process.env.WATCH_TABLE_NAME;
+const sns=new SNSClient({});
+const local=process.env.AWS_SAM_LOCAL==='true';
+const retryAfter=5*60_000;
+const riskAlerts=new Set(['connection_tight','connection_risk','connection_cancelled','connection_departed','early_escape','connection_uncertain','recovered','more_time_to_connect']);
+
+export async function getWatch(ownerId) {
+  return (await db.send(new GetCommand({TableName:table(),Key:{ownerId},ConsistentRead:true}))).Item??null;
+}
+
+export async function saveWatch(watch, previousRevision) {
+  const condition=previousRevision===undefined?'attribute_not_exists(ownerId)':'revision = :previous';
+  await db.send(new PutCommand({TableName:table(),Item:watch,ConditionExpression:condition,
+    ...(previousRevision===undefined?{}:{ExpressionAttributeValues:{':previous':previousRevision}})}));
+}
+
+async function mutateWatch(ownerId, change) {
+  for(let attempt=0;attempt<5;attempt++) {
+    const current=await getWatch(ownerId);
+    if(!current) return null;
+    const next=change(current);
+    if(!next) return null;
+    next.revision=randomUUID();
+    try { await saveWatch(next,current.revision); return next; }
+    catch(error) { if(error.name!=='ConditionalCheckFailedException') throw error; }
+  }
+  throw new Error('Concurrent watch modification');
+}
+
+export function eligibleForQueue(alert, now=Date.now()) {
+  return alert.deliveryStatus==='pending' || (alert.deliveryStatus==='queued' && (!alert.queuedAt || now-Date.parse(alert.queuedAt)>=retryAfter));
+}
+
+function staleClaim(item, now=Date.now()) {
+  return item.deliveryStatus==='sending' && now-Date.parse(item.attemptedAt??item.createdAt)>=2*60_000;
+}
+
+export function actionableAlert(watch, alert) {
+  if(alert.type==='test') return true;
+  if(watch.mode==='live' && watch.activeKey!=='active') return false;
+  const index=watch.alerts.findIndex(item=>item.id===alert.id);
+  const newer=watch.alerts.slice(0,index);
+  if(riskAlerts.has(alert.type) && newer.some(item=>riskAlerts.has(item.type))) return false;
+  if(alert.type==='platform_change' && newer.some(item=>item.type==='platform_change')) return false;
+  const status=watch.result?.status;
+  if(!status) return true;
+  const relevant={connection_tight:['tight'],connection_risk:['at_risk','tight'],connection_cancelled:['cancelled'],connection_departed:['departed'],early_escape:['at_risk','tight','departed','cancelled'],connection_uncertain:['unknown','uncertain','check_departure'],recovered:['spare']};
+  return !relevant[alert.type] || relevant[alert.type].includes(status);
+}
+
+export function suppressObsoleteAlerts(watch) {
+  const alerts=watch.alerts??[];
+  const changed=alerts.some(item=>['pending','queued'].includes(item.deliveryStatus)&&!actionableAlert(watch,item));
+  return changed?{...watch,alerts:alerts.map(item=>['pending','queued'].includes(item.deliveryStatus)&&!actionableAlert(watch,item)?{...item,deliveryStatus:'suppressed'}:item)}:null;
+}
+
+export function claimAlert(watch, alertId, now=new Date().toISOString()) {
+  if(!watch.subscription || watch.expiresAt<=Math.floor(Date.parse(now)/1000)) return null;
+  const alert=watch.alerts?.find(item=>item.id===alertId);
+  if(!alert || !['pending','queued'].includes(alert.deliveryStatus) || !actionableAlert(watch,alert)) return null;
+  return {...watch,alerts:watch.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:'sending',attemptedAt:now}:item)};
+}
+
+async function sendPush(subscription,alert) {
+  const config=await vapid();
+  await webpush.sendNotification(subscription,JSON.stringify({title:alert.simulated?`Demo · ${alert.title}`:alert.title,body:alert.message,tag:alert.id,url:'/?watch=1'}),{
+    TTL:3600,timeout:8000,vapidDetails:{subject:config.subject,publicKey:config.publicKey,privateKey:config.privateKey}
+  });
+}
+
+export async function deliverAlert(ownerId,alertId) {
+  await mutateWatch(ownerId,suppressObsoleteAlerts);
+  const claimed=await mutateWatch(ownerId,watch=>claimAlert(watch,alertId));
+  if(!claimed) return;
+  const alert=claimed.alerts.find(item=>item.id===alertId);
+  let outcome='sent';
+  try { await sendPush(claimed.subscription,alert); }
+  catch(error) { outcome=[404,410].includes(error.statusCode)?'subscription_expired':'delivery_unknown'; }
+  // A claimed alert may have reached the device. Never retry its push if acknowledgement or reconciliation fails.
+  try {
+    await mutateWatch(ownerId,latest=>{
+      if(!latest.alerts?.some(item=>item.id===alertId && item.deliveryStatus==='sending')) return null;
+      const updated={...latest,alerts:latest.alerts.map(item=>item.id===alertId?{...item,deliveryStatus:outcome}:item)};
+      if(outcome==='subscription_expired' && latest.subscription?.endpoint===claimed.subscription?.endpoint) delete updated.subscription;
+      return updated;
+    });
+  } catch { console.error('Could not reconcile notification outcome'); }
+}
+
+export async function retryPendingAlerts(ownerId) {
+  await mutateWatch(ownerId,suppressObsoleteAlerts);
+  let watch=await getWatch(ownerId);
+  if(!watch?.subscription || watch.expiresAt<=Math.floor(Date.now()/1000)) return watch;
+  if(watch.alerts?.some(item=>staleClaim(item))) {
+    await mutateWatch(ownerId,current=>({...current,alerts:current.alerts.map(item=>staleClaim(item)?{...item,deliveryStatus:'delivery_unknown'}:item)}));
+    watch=await getWatch(ownerId);
+  }
+  for(const alert of (watch?.alerts??[]).filter(item=>eligibleForQueue(item)).slice(0,3)) {
+    try {
+      if(local) { await deliverAlert(ownerId,alert.id); continue; }
+      if(!topic()) throw new Error('Notification topic missing');
+      await sns.send(new PublishCommand({TopicArn:topic(),Message:JSON.stringify({ownerId,alertId:alert.id})}),{abortSignal:AbortSignal.timeout(3000)});
+      await mutateWatch(ownerId,current=>{
+        const latest=current.alerts?.find(item=>item.id===alert.id);
+        if(!latest || !eligibleForQueue(latest)) return null;
+        return {...current,alerts:current.alerts.map(item=>item.id===alert.id?{...item,deliveryStatus:'queued',queuedAt:new Date().toISOString()}:item)};
+      });
+    } catch { console.error('Alert queue unavailable; pending delivery will be retried'); }
+  }
+  return getWatch(ownerId);
+}
+
+export async function handler(event) {
+  for(const record of event.Records??[]) {
+    let message;
+    try { message=JSON.parse(record.Sns?.Message??''); } catch { continue; }
+    if(record.Sns?.TopicArn!==topic() || typeof message.ownerId!=='string' || !/^[\w-]{1,128}$/.test(message.ownerId) || typeof message.alertId!=='string' || !/^[0-9a-f-]{36}$/i.test(message.alertId)) continue;
+    await deliverAlert(message.ownerId,message.alertId);
+  }
+}
