@@ -1,5 +1,6 @@
 import { evaluate, InputError } from './engine.js';
 import { addDays, istDate, normalizeRailRadarAlternatives, normalizeRailRadarRun, validateLiveRequest } from './railradar.js';
+import { assessConnectionFog } from './fog-risk.js';
 
 const MINUTE = 60_000;
 
@@ -28,7 +29,8 @@ export function rankRescueOptions({options, arrivals, transferMinutes, now, orig
   return [...unique.values()].sort((a,b)=>Date.parse(a.arrival)-Date.parse(b.arrival) || b.marginMinutes-a.marginMinutes);
 }
 
-export async function findLiveRescue(client, input, now = new Date().toISOString()) {
+export async function findLiveRescue(client, input, observedNow: string|number = new Date().toISOString(), previousResult=null, fogAssessor=assessConnectionFog) {
+  const now=typeof observedNow==='number'?new Date(observedNow).toISOString():observedNow;
   const request = validateLiveRequest(input);
   const [incomingResponse, onwardResponse] = await Promise.all([
     client.liveTrain(request.incomingNumber, request.incomingDate),
@@ -39,7 +41,14 @@ export async function findLiveRescue(client, input, now = new Date().toISOString
   const change = incoming.stops.find(stop=>stop.code === request.interchange);
   const departure = onward.stops.find(stop=>stop.code === request.interchange);
   const destination = onward.stops.find(stop=>stop.code === request.destination && departure && stop.sequence > departure.sequence);
-  if (!change?.scheduledArrival || !departure?.scheduledDeparture || !destination?.scheduledArrival) throw new InputError('The selected trains do not connect at that station and continue to that destination.');
+  if (!change?.scheduledArrival || !departure?.scheduledDeparture || !destination?.scheduledArrival) {
+    if(incoming.cancelled||onward.cancelled) {
+      const previous=previousResult?.incomingId===incoming.id&&previousResult?.onwardId===onward.id?previousResult:null;
+      const onwardScheduled=departure?.scheduledDeparture??previous?.onwardScheduledDeparture??null;
+      return {...previous,request,status:'cancelled',confirmedCancellation:true,confirmedDeparture:false,source:'RailRadar',simulated:false,clock:now,incomingId:incoming.id,onwardId:onward.id,incomingName:incoming.name,onwardName:onward.name,incomingFresh:false,onwardFresh:false,incomingEta:null,incomingEstimatedArrival:null,onwardEstimatedDeparture:null,onwardDeparture:onwardScheduled,departureEstimated:false,arrivalProvenance:'unknown',departureProvenance:'unknown',earliestPlatformArrival:null,marginMinutes:null,rawMarginMinutes:null,conservativeMarginMinutes:null,fogRisk:null,observedAt:incoming.observedAt,onwardObservedAt:onward.observedAt,reportAgeMinutes:null,onwardReportAgeMinutes:null,alternatives:[],backup:null,warnings:['Provider confirms cancellation. Full journey route details are unavailable.'],incomingScheduledArrival:change?.scheduledArrival??previous?.incomingScheduledArrival??null,onwardScheduledDeparture:onwardScheduled,originalDestinationArrival:destination?.scheduledArrival??previous?.originalDestinationArrival??null,transferMinutes:request.transferMinutes,safetyBufferMinutes:request.safetyBufferMinutes,requiredTransferMinutes:request.transferMinutes+request.safetyBufferMinutes};
+    }
+    throw new InputError('The selected trains do not connect at that station and continue to that destination.');
+  }
 
   const fixture = {
     simulated:false, source:'RailRadar',
@@ -53,7 +62,8 @@ export async function findLiveRescue(client, input, now = new Date().toISOString
     ]},
     clockByScenario:{live:now}
   };
-  const decision = evaluate(fixture,{incomingId:incoming.id,onwardId:onward.id,transferMinutes:request.transferMinutes,scenario:'live'});
+  const decision = evaluate(fixture,{incomingId:incoming.id,onwardId:onward.id,transferMinutes:request.transferMinutes,safetyBufferMinutes:request.safetyBufferMinutes,scenario:'live'});
+  const fogPromise=fogAssessor(incoming,onward,request,now).catch(()=>null);
   const arrivals = new Map();
   if (!change.cancelled && change.arrival && Date.parse(change.arrival) <= Date.parse(now) + 24*60*MINUTE) {
     arrivals.set(change.code,{...change,fresh:isFresh(change,now)});
@@ -69,7 +79,7 @@ export async function findLiveRescue(client, input, now = new Date().toISOString
     for (const [station, arrival] of arrivals) {
       if (station === request.destination || client.remaining === 0) continue;
       const date = istDate(new Date(Math.max(Date.parse(arrival.arrival),Date.parse(now))).toISOString());
-      const ready = Math.max(Date.parse(arrival.arrival),Date.parse(now))+request.transferMinutes*MINUTE;
+      const ready = Math.max(Date.parse(arrival.arrival),Date.parse(now))+decision.requiredTransferMinutes*MINUTE;
       try {
         const response=await client.alternatives(station,request.destination,date);
         const options=normalizeRailRadarAlternatives(response,date).filter(option=>option.origin===station && option.destination===request.destination);
@@ -84,7 +94,7 @@ export async function findLiveRescue(client, input, now = new Date().toISOString
       }
     }
   }
-  const options=rankRescueOptions({options:alternatives,arrivals,transferMinutes:request.transferMinutes,now,originalId:onward.id,originalDestinationArrival:destination.arrival??destination.scheduledArrival,interchange:request.interchange});
+  const options=rankRescueOptions({options:alternatives,arrivals,transferMinutes:decision.requiredTransferMinutes,now,originalId:onward.id,originalDestinationArrival:destination.arrival??destination.scheduledArrival,interchange:request.interchange});
   const stayAtInterchange=options.find(option=>!option.earlyEscape);
   for (const option of options) {
     option.savesOverWaitMinutes = option.earlyEscape && stayAtInterchange
@@ -95,5 +105,5 @@ export async function findLiveRescue(client, input, now = new Date().toISOString
     destinationName:destination.name, incomingPlatform:change.platform, onwardPlatform:departure.platform,
     incomingScheduledArrival:change.scheduledArrival, onwardScheduledDeparture:departure.scheduledDeparture,
     arrivalProvenance:change.provenance, departureProvenance:departure.provenance, originalDestinationArrival:destination.arrival??destination.scheduledArrival,
-    retrievedAt:incoming.retrievedAt, alternatives:options.slice(0,8), warnings, providerRemaining:client.remaining};
+    retrievedAt:incoming.retrievedAt, alternatives:options.slice(0,8), warnings, providerRemaining:client.remaining,fogRisk:await fogPromise};
 }

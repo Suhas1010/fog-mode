@@ -12,5 +12,9 @@
     "TABLE_NAME": "fog-mode-local",
     "WATCH_TABLE_NAME": "fog-mode-watch-local",
     "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
+  },
+  "AlertRelayFunction": {
+    "WATCH_TABLE_NAME": "fog-mode-watch-local",
+    "DYNAMODB_ENDPOINT": "http://dynamodb:8000"
   }
 }

@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {detectWatchTransition, validatePushSubscription} from './guardian.js';
 
 const now='2026-12-19T17:40:00+05:30';
-const result={status:'at_risk',reportAgeMinutes:0,simulated:true,alternatives:[]};
+const result={status:'at_risk',reportAgeMinutes:0,simulated:true,alternatives:[],observedAt:'2026-12-19T17:35:00+05:30'};
 
 test('one risk incident creates one alert and two fresh recoveries rearm it',()=>{
   const first=detectWatchTransition({riskEpisode:null,result:{status:'spare'}},result,now);
@@ -13,12 +13,67 @@ test('one risk incident creates one alert and two fresh recoveries rearm it',()=
   assert.equal(repeat.alert,null);
   const stale=detectWatchTransition({...repeat,result},{status:'uncertain',reportAgeMinutes:16},now);
   assert.equal(stale.riskEpisode,first.riskEpisode);
-  const recovered={status:'spare',reportAgeMinutes:0};
+  const recovered={status:'spare',reportAgeMinutes:0,simulated:true,observedAt:'2026-12-19T17:41:00+05:30'};
   const one=detectWatchTransition({...stale,result},recovered,now);
   assert.notEqual(one.riskEpisode,null);
-  const two=detectWatchTransition({...one,result:recovered},recovered,now);
+  const repeatRecovery=detectWatchTransition({...one,result:recovered},recovered,now);
+  assert.equal(repeatRecovery.riskEpisode,first.riskEpisode);
+  const two=detectWatchTransition({...repeatRecovery,result:recovered},{...recovered,observedAt:'2026-12-19T17:42:00+05:30'},now);
   assert.equal(two.riskEpisode,null);
   assert.equal(two.alert.type,'recovered');
+});
+
+test('tight warning requires a nearby transfer or two distinct fresh observations',()=>{
+  const tight={status:'tight',incomingFresh:true,onwardFresh:true,incomingEta:'2026-12-19T20:00:00+05:30',observedAt:now,onwardObservedAt:now};
+  const first=detectWatchTransition({},tight,now);
+  assert.equal(first.alert,null);
+  const repeated=detectWatchTransition({...first,result:tight},tight,now);
+  assert.equal(repeated.alert,null);
+  const second=detectWatchTransition({...repeated,result:tight},{...tight,observedAt:'2026-12-19T17:41:00+05:30'},now);
+  assert.equal(second.alert.type,'connection_tight');
+  assert.equal(detectWatchTransition({}, {...tight,incomingEta:'2026-12-19T18:10:00+05:30'},now).alert.type,'connection_tight');
+});
+
+test('nearby stale uncertainty alerts once and explicit cancellation or departure escalates immediately',()=>{
+  const stale={status:'uncertain',incomingFresh:false,onwardFresh:false,incomingScheduledArrival:'2026-12-19T18:00:00+05:30'};
+  const first=detectWatchTransition({},stale,now);
+  assert.equal(first.alert.type,'connection_uncertain');
+  const repeated=detectWatchTransition({...first,result:stale},stale,now);
+  assert.equal(repeated.alert,null);
+  const unconfirmed={...stale,status:'departed',confirmedDeparture:false};
+  assert.equal(detectWatchTransition({},unconfirmed,now).alert,null);
+  const cancelled={...stale,status:'cancelled',confirmedCancellation:true};
+  const terminal=detectWatchTransition({...repeated,result:stale},cancelled,now);
+  assert.equal(terminal.alert.type,'connection_cancelled');
+  assert.equal(detectWatchTransition({...terminal,result:cancelled},cancelled,now).alert,null);
+});
+
+test('risk alert includes a provisional alternative and new early-escape or platform change is actionable',()=>{
+  const initial={status:'at_risk',incomingFresh:true,onwardFresh:true,observedAt:now,onwardObservedAt:now,incomingEta:'2026-12-19T18:00:00+05:30',alternatives:[{id:'34567@2026-12-19',number:'34567',origin:'CNB',departure:'2026-12-19T19:30:00+05:30'}],onwardPlatform:'2'};
+  const first=detectWatchTransition({},initial,now);
+  assert.match(first.alert.message,/Provisional alternative: train 34567 from CNB/);
+  const next={...initial,alternatives:[{id:'23456@2026-12-19',number:'23456',origin:'ON',departure:'2026-12-19T18:10:00+05:30',earlyEscape:true}]};
+  const escape=detectWatchTransition({...first,result:initial},next,now);
+  assert.equal(escape.alert.type,'early_escape');
+  assert.match(escape.alert.message,/23456 from ON/);
+  assert.equal(detectWatchTransition({...escape,result:next},{...next,onwardPlatform:'4'},now).alert.type,'platform_change');
+});
+
+test('platform changes far before the interchange do not interrupt the passenger',()=>{
+  const previous={status:'spare',incomingFresh:true,onwardFresh:true,observedAt:now,onwardObservedAt:now,incomingEta:'2026-12-19T21:00:00+05:30',onwardPlatform:'2'};
+  assert.equal(detectWatchTransition({result:previous},{...previous,onwardPlatform:'4'},now).alert,null);
+});
+
+test('material onward delay improvement alerts once before confirmed recovery',()=>{
+  const old={status:'at_risk',incomingFresh:true,onwardFresh:true,observedAt:now,onwardObservedAt:now,incomingEta:'2026-12-19T18:00:00+05:30',onwardEstimatedDeparture:'2026-12-19T18:05:00+05:30',conservativeMarginMinutes:-10};
+  const first=detectWatchTransition({},old,now);
+  const improved={...old,status:'spare',onwardObservedAt:'2026-12-19T17:41:00+05:30',onwardEstimatedDeparture:'2026-12-19T18:25:00+05:30',conservativeMarginMinutes:10};
+  const update=detectWatchTransition({...first,result:old},improved,now);
+  assert.equal(update.alert.type,'more_time_to_connect');
+  assert.match(update.alert.message,/20 minutes/);
+  assert.equal(detectWatchTransition({...update,result:improved},improved,now).alert,null);
+  const recovery=detectWatchTransition({...update,result:improved},{...improved,onwardObservedAt:'2026-12-19T17:42:00+05:30'},now);
+  assert.equal(recovery.alert.type,'recovered');
 });
 
 test('push subscription rejects arbitrary or non-HTTPS destinations',()=>{

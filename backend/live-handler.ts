@@ -4,7 +4,7 @@ import { findLiveRescue } from './rescue.js';
 import { railRadar, vapid, geminiConfig } from './config.js';
 import { buildTravelGuide } from './guide.js';
 import { validatePushSubscription } from './guardian.js';
-import { advanceDemo, checkDueWatches, createDemoWatch, createLiveWatch, getWatch, pauseWatch, removeWatch, sendTestPush, setWatchSubscription, visibleWatch } from './watch-store.js';
+import { advanceDemo, checkDueWatches, createDemoWatch, createLiveWatch, retryPendingAlerts, pauseWatch, removeWatch, sendTestPush, setWatchSubscription, visibleWatch } from './watch-store.js';
 
 const response=(statusCode,body)=>({statusCode,headers:{'content-type':'application/json','cache-control':'no-store'},body:JSON.stringify(body)});
 
@@ -59,7 +59,7 @@ export async function handler(event) {
       if(typeof body.station!=='string'||!/^[A-Z0-9]{2,10}$/.test(body.station)) throw new InputError('Enter a valid station code.');
       return response(200,{trains:normalizeStationBoard(await (await railRadar()).stationBoard(body.station))});
     }
-    if(route==='/watch' && method==='GET') return response(200,{watch:visibleWatch(await getWatch(owner)),vapidPublicKey:(await vapid()).publicKey});
+    if(route==='/watch' && method==='GET') return response(200,{watch:visibleWatch(await retryPendingAlerts(owner)),vapidPublicKey:(await vapid()).publicKey});
     if(route==='/watch' && method==='POST') return response(200,{watch:visibleWatch(await createLiveWatch(owner,body))});
     if(route==='/watch' && method==='DELETE') { await removeWatch(owner); return response(200,{watch:null}); }
     if(route==='/watch/pause' && method==='POST') return response(200,{watch:visibleWatch(await pauseWatch(owner,body.paused===true))});
@@ -69,7 +69,11 @@ export async function handler(event) {
       if(body.subscription!==null && !validatePushSubscription(body.subscription)) throw new InputError('This device supplied an unsupported push subscription.');
       return response(200,{watch:visibleWatch(await setWatchSubscription(owner,body.subscription))});
     }
-    if(route==='/watch/push/test' && method==='POST') {await sendTestPush(owner);return response(200,{sent:true});}
+    if(route==='/watch/push/test' && method==='POST') {
+      const watch=await sendTestPush(owner);
+      const status=watch?.alerts?.find(item=>item.type==='test')?.deliveryStatus??'pending';
+      return response(200,{queued:status!=='pending',deliveryStatus:status,watch:visibleWatch(watch)});
+    }
     return response(404,{error:'Unknown Travel Guardian route.'});
   } catch(error) {
     if(error instanceof InputError) return response(400,{error:error.message});

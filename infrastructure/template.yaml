@@ -113,6 +113,9 @@ Resources:
         AttributeName: expiresAt
         Enabled: true
 
+  AlertTopic:
+    Type: AWS::SNS::Topic
+
   EvaluateFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -155,6 +158,7 @@ Resources:
           WATCH_TABLE_NAME: !Ref WatchTable
           RAILRADAR_SECRET_ID: !Ref RailRadarSecret
           PUSH_SECRET_ID: !Ref PushSecret
+          ALERT_TOPIC_ARN: !Ref AlertTopic
           GEMINI_SECRET_ID: !Ref GeminiSecret
           GEMINI_MODEL: !Ref GeminiModel
           GEMINI_API_KEY: ''
@@ -175,6 +179,9 @@ Resources:
             - Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource: [!Ref RailRadarSecret, !Ref PushSecret]
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref AlertTopic
             - !If
               - GeminiEnabled
               - Effect: Allow
@@ -231,7 +238,7 @@ Resources:
           TABLE_NAME: !Ref DemoTable
           WATCH_TABLE_NAME: !Ref WatchTable
           RAILRADAR_SECRET_ID: !Ref RailRadarSecret
-          PUSH_SECRET_ID: !Ref PushSecret
+          ALERT_TOPIC_ARN: !Ref AlertTopic
           DYNAMODB_ENDPOINT: ''
           RAILRADAR_API_KEY: ''
           VAPID_CONFIG: ''
@@ -245,7 +252,10 @@ Resources:
               Resource: !Sub '${WatchTable.Arn}/index/DueIndex'
             - Effect: Allow
               Action: secretsmanager:GetSecretValue
-              Resource: [!Ref RailRadarSecret, !Ref PushSecret]
+              Resource: !Ref RailRadarSecret
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref AlertTopic
       Events:
         Check:
           Type: ScheduleV2
@@ -255,6 +265,35 @@ Resources:
             RetryPolicy:
               MaximumRetryAttempts: 2
               MaximumEventAgeInSeconds: 300
+
+  AlertRelayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: dist/notification.handler
+      Runtime: nodejs22.x
+      MemorySize: 128
+      Timeout: 30
+      Environment:
+        Variables:
+          WATCH_TABLE_NAME: !Ref WatchTable
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+          PUSH_SECRET_ID: !Ref PushSecret
+          DYNAMODB_ENDPOINT: ''
+          VAPID_CONFIG: ''
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt WatchTable.Arn
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref PushSecret
+      Events:
+        Alert:
+          Type: SNS
+          Properties:
+            Topic: !Ref AlertTopic
 
 Outputs:
   ApiUrl:
@@ -267,3 +306,5 @@ Outputs:
     Value: !Ref PassengerClient
   CognitoDomain:
     Value: !Sub 'https://${PassengerDomain}.auth.${AWS::Region}.amazoncognito.com'
+  AlertTopicArn:
+    Value: !Ref AlertTopic
