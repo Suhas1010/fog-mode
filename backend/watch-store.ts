@@ -4,15 +4,20 @@ import { db, railRadar } from './config.js';
 import { evaluate, InputError } from './engine.js';
 import { findLiveRescue } from './rescue.js';
 import { detectWatchTransition, watchTiming } from './guardian.js';
-import { getWatch, saveWatch, retryPendingAlerts, suppressObsoleteAlerts } from './notification.js';
+import { getWatch, saveWatch, retryPendingAlerts, suppressObsoleteAlerts, registeredSubscriptions, changeDeviceSubscription, normalizeDeviceId } from './notification.js';
 export { getWatch, retryPendingAlerts } from './notification.js';
 
 const table=()=>process.env.WATCH_TABLE_NAME;
 
-export function visibleWatch(watch) {
+export function visibleWatch(watch, deviceId=normalizeDeviceId(undefined)) {
   if (!watch) return null;
-  const {ownerId,subscription,revision,...publicWatch}=watch;
-  return {...publicWatch, notificationsEnabled:Boolean(subscription)};
+  const {ownerId,subscription,subscriptions,revision,alerts,...publicWatch}=watch;
+  const devices=registeredSubscriptions(watch);
+  const visibleAlerts=(alerts??[]).filter(alert=>alert.type!=='test'||(alert.targetDeviceId??normalizeDeviceId(undefined))===deviceId).map(alert=>{
+    const {targetDeviceId,deviceDeliveries,...publicAlert}=alert;
+    return {...publicAlert,...(deviceDeliveries?.find(item=>item.deviceId===deviceId)?{deviceDeliveryStatus:deviceDeliveries.find(item=>item.deviceId===deviceId).status}:{})};
+  });
+  return {...publicWatch,alerts:visibleAlerts,notificationsEnabled:devices.some(device=>device.deviceId===deviceId),registeredDeviceCount:devices.length};
 }
 
 export async function createLiveWatch(ownerId, request) {
@@ -20,12 +25,12 @@ export async function createLiveWatch(ownerId, request) {
   const result=await findLiveRescue(await railRadar(),request);
   const timing=watchTiming(result);
   if(timing.nextCheckAt<=Math.ceil(Date.now()/1000)+600) timing.nextCheckAt=nextWatchCheck(result);
-  const watch: Record<string, any>={ownerId,mode:'live',request:result.request,result,activeKey:'active',...timing,revision:randomUUID(),createdAt:new Date().toISOString(),riskEpisode:null,recoveryStreak:0,subscription:previous?.subscription,alerts:[]};
+  const watch: Record<string, any>={ownerId,mode:'live',request:result.request,result,activeKey:'active',...timing,revision:randomUUID(),createdAt:new Date().toISOString(),riskEpisode:null,recoveryStreak:0,subscriptions:registeredSubscriptions(previous),alerts:[]};
   const transition=detectWatchTransition(watch,result);
   Object.assign(watch,{riskEpisode:transition.riskEpisode,recoveryStreak:transition.recoveryStreak,transitionContext:transition.transitionContext});
   if (transition.alert) watch.alerts=[transition.alert];
   await saveWatch(watch,previous?.revision);
-  if(transition.alert&&watch.subscription) return retryPendingAlerts(ownerId);
+  if(transition.alert&&registeredSubscriptions(watch).length) return retryPendingAlerts(ownerId);
   return getWatch(ownerId);
 }
 
@@ -39,7 +44,7 @@ export async function createDemoWatch(ownerId, request) {
   const previous=await getWatch(ownerId);
   const input={incomingId:request.incomingId,onwardId:request.onwardId,transferMinutes:request.transferMinutes,safetyBufferMinutes:request.safetyBufferMinutes??0,scenario:'on_time'};
   const result=await demoResult(input);
-  const watch={ownerId,mode:'demo',request:input,result,activeKey:'paused',nextCheckAt:0,expiresAt:Math.ceil(Date.now()/1000)+86400,revision:randomUUID(),createdAt:new Date().toISOString(),riskEpisode:null,recoveryStreak:0,subscription:previous?.subscription,alerts:[]};
+  const watch={ownerId,mode:'demo',request:input,result,activeKey:'paused',nextCheckAt:0,expiresAt:Math.ceil(Date.now()/1000)+86400,revision:randomUUID(),createdAt:new Date().toISOString(),riskEpisode:null,recoveryStreak:0,subscriptions:registeredSubscriptions(previous),alerts:[]};
   await saveWatch(watch,previous?.revision);
   return watch;
 }
@@ -58,11 +63,18 @@ export async function advanceDemo(ownerId, scenario) {
   return applyObservation(watch,await demoResult({...watch.request,scenario}));
 }
 
-export async function setWatchSubscription(ownerId, subscription) {
-  const watch=await getWatch(ownerId);
-  if (!watch) throw new InputError('Save a journey before enabling mobile notifications.');
-  await saveWatch({...watch,subscription,revision:randomUUID()},watch.revision);
-  return subscription?retryPendingAlerts(ownerId):getWatch(ownerId);
+export async function setWatchSubscription(ownerId, subscription, deviceId=normalizeDeviceId(undefined)) {
+  for(let attempt=0;attempt<5;attempt++) {
+    const watch=await getWatch(ownerId);
+    if (!watch) throw new InputError('Save a journey before enabling mobile notifications.');
+    const next=changeDeviceSubscription(watch,deviceId,subscription);
+    if(next===watch) return subscription?retryPendingAlerts(ownerId):watch;
+    try {
+      await saveWatch({...next,revision:randomUUID()},watch.revision);
+      return subscription?retryPendingAlerts(ownerId):getWatch(ownerId);
+    } catch(error) { if(error.name!=='ConditionalCheckFailedException') throw error; }
+  }
+  throw new InputError('Your watch changed. Refresh and retry the device registration.');
 }
 
 export async function pauseWatch(ownerId, paused) {
@@ -78,12 +90,17 @@ export async function removeWatch(ownerId) {
   await db.send(new DeleteCommand({TableName:table(),Key:{ownerId}}));
 }
 
-export async function sendTestPush(ownerId) {
-  const watch=await getWatch(ownerId);
-  if (!watch?.subscription) throw new InputError('Enable notifications on this device first.');
-  const alert={id:randomUUID(),type:'test',title:'Fog Mode is connected',message:'Travel Guardian notifications are ready.',simulated:false,createdAt:new Date().toISOString(),deliveryStatus:'pending'};
-  await saveWatch({...watch,alerts:[alert,...(watch.alerts??[])].slice(0,20),revision:randomUUID()},watch.revision);
-  return retryPendingAlerts(ownerId);
+export async function sendTestPush(ownerId,deviceId=normalizeDeviceId(undefined)) {
+  const alert={id:randomUUID(),type:'test',targetDeviceId:deviceId,title:'Fog Mode is connected',message:'Travel Guardian notifications are ready.',simulated:false,createdAt:new Date().toISOString(),deliveryStatus:'pending'};
+  for(let attempt=0;attempt<5;attempt++) {
+    const watch=await getWatch(ownerId);
+    if(!registeredSubscriptions(watch).some(device=>device.deviceId===deviceId)) throw new InputError('Enable notifications on this device first.');
+    try {
+      await saveWatch({...watch,alerts:[alert,...(watch.alerts??[])].slice(0,20),revision:randomUUID()},watch.revision);
+      return {watch:await retryPendingAlerts(ownerId),alertId:alert.id};
+    } catch(error) { if(error.name!=='ConditionalCheckFailedException') throw error; }
+  }
+  throw new InputError('Your watch changed. Refresh and retry the test notification.');
 }
 
 export function nextWatchCheck(result, now=Date.now(), unavailable=false) {
