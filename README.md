@@ -41,20 +41,18 @@ Fog Mode is an installable progressive web app (PWA). You can connect both your 
 2. Open your saved connection and choose **Enable alerts on this device**. Accept the browser's notification permission request.
 3. Select **Send test alert to this device** from your desktop and check your computer's notification centre.
 
-Routine journey alerts are delivered to each registered device. Test alerts are sent only to the device on which you request them. Choose **Disable alerts on this device** to stop alerts on that device while keeping your other devices registered. The app shows the total registered device count and the status of the device you currently use. Removing the saved journey stops its monitoring and alerts on all devices.
+- **Multi-device behavior:** Routine journey alerts go to all registered devices (up to 5 per saved journey), while test alerts target only the device you test from. Use **Disable alerts on this device** to remove one device without affecting others, or remove the saved journey to stop all monitoring.
+- **Migrating an older subscription:** Choose **Enable alerts on this device** or **Reconnect this device**—Fog Mode recognizes a matching browser subscription and moves it to the device list.
+- **iOS (16.4+):** Open the site in Safari, tap **Share → Add to Home Screen**, and open the installed web app before enabling notifications.
 
-If you previously enabled alerts before multi-device support, choose **Enable alerts on this device** or **Reconnect this device**. Fog Mode recognizes a matching existing browser subscription and migrates it to the device list.
+### Troubleshooting Android alerts
 
-On iOS 16.4 or later, open the site in Safari, select the Share menu and **Add to Home Screen**. Open the installed web app before enabling notifications and running the same test.
+- Open Fog Mode from its installed home-screen icon, sign in, and confirm this device is registered.
+- Allow notifications for Fog Mode in Chrome site settings (**Site settings → Notifications**) and in Android (**Settings → Apps → Chrome → Notifications**, plus the installed Fog Mode app if listed separately). See [Chrome notification settings](https://support.google.com/chrome/answer/3220216?co=GENIE.Platform%3DAndroid&hl=en-GB).
+- Ensure Do Not Disturb is not blocking notifications and the phone has internet access.
+- Return to Fog Mode, tap **Reconnect this device** or **Enable alerts on this device**, then **Send test alert to this device**. Check the alert history for delivery status (`queued`, `sent`, or receipt confirmation).
 
-### If an Android alert does not arrive
-
-- Open Fog Mode from its installed home-screen icon, sign in, and check whether this particular device is registered.
-- Check Chrome's site permissions for Fog Mode. Open the site in Chrome, go to the site controls and permissions, and allow notifications. Under Chrome Settings → Site settings → Notifications, ensure notification requests are enabled. See [Chrome notification settings](https://support.google.com/chrome/answer/3220216?co=GENIE.Platform%3DAndroid&hl=en-GB).
-- In Android Settings → Apps → Chrome → Notifications, allow notifications. Allow notifications for Fog Mode if the installed app appears separately. Check whether Do Not Disturb blocks visible notifications and confirm the phone is connected to the internet.
-- Return to Fog Mode, choose **Reconnect this device** or **Enable alerts on this device**, and then **Send test alert to this device** on the phone. Check the alert history for its delivery status. A queued alert awaits processing. A sent alert means the browser push service accepted the request, and a receipt on the phone confirms delivery.
-
-The scheduler looks for due watches every five minutes. Live checks adapt to the connection's timing, risk and available RailRadar quota, typically at five-, ten- or fifteen-minute intervals near the journey. Alert delivery depends on the phone's Web Push support, permission, network connectivity and operating system. Pause or remove a watch, or disable its notifications, at any time.
+The scheduler checks due watches every 5 minutes, and live checks adapt to timing, risk, and available RailRadar quota (typically every 5, 10, or 15 minutes near the journey). Delivery depends on Web Push support, permission, connectivity, and OS settings. You can pause or remove a watch at any time.
 
 ## Other travel tools
 
@@ -244,20 +242,13 @@ Google Free tier limits vary by project and model. Check the available quota in 
 
 ## Staging verification
 
-The hackathon staging app is available at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/). The AWS stack and Amplify production deployment completed successfully. The app, manifest, service worker and mobile icon returned HTTP 200. The deployed Lambda successfully retrieved a RailRadar station board, evaluated a live connection, returned historical reliability samples, and created a simulated risk alert in a private notification rehearsal. The expanded journey search returned 14 route matches for Delhi to Patna on December 18, 2026, including scheduled, departed, cancelled and non-running services. Live status checks verified both a completed train with a route and a cancelled train with no available route updates. The redesigned landing page was inspected at desktop and mobile viewport sizes. Physical-device push delivery requires the mobile test above.
+The staging app is live at [Fog Mode](https://demo.djrdxmb87nyao.amplifyapp.com/) (AWS SAM stack + Amplify Hosting, running on an AWS Free plan).
 
-The AI Travel Guide was tested end to end in AWS with the Gemini 3.5 Flash-Lite model, RailRadar's dated timetable and journey planner, and the Open-Meteo visibility forecast. The December 20 Delhi–Patna sample returned eight ranked alternatives and a valid AI recommendation. The API rejected unauthenticated guide requests. The AI Studio project was independently verified to be on the Free tier with billing disabled. All 27 automated backend tests passed.
+- **PWA & core API:** App, manifest, service worker, and mobile icon return HTTP 200; deployed Lambdas verified RailRadar station boards, live connection evaluation, historical reliability samples, route search (14 matches for Delhi–Patna), and live train status checks (including completed and cancelled services).
+- **AI Travel Guide:** Verified end-to-end in AWS with `gemini-3.5-flash-lite` (Free tier, billing disabled), RailRadar timetable/journey planner, and Open-Meteo visibility forecasts; unauthenticated `/live/guide` requests are rejected.
+- **Two-train protection & weather:** Verified live Kanpur (`CNB`) connection calculations and Open-Meteo route weather sampling in the deployed browser app with Cognito sign-in.
+- **Multi-device SNS & Web Push:** Verified SNS topic → relay Lambda processing, legacy subscription migration, multi-device registration, targeted test alerts, and single-device removal using synthetic endpoints (`delivery_unknown`). Physical-device push receipt is verified using **Send test alert to this device** on an installed device.
+- **Automated tests:** All backend unit tests pass (`npm.cmd test`).
 
-The two-train protection update passed 44 automated tests. A real Kanpur connection on December 19 returned fresh estimates for both services: an arrival 11 minutes late and an onward departure 10.5 minutes late. With a 15-minute walk and five-minute safety allowance, the estimated remaining margin was 7.5 minutes. Route weather samples were returned by Open-Meteo. The simplified live connection screen and Cognito sign-in were checked in the deployed browser application. The deployed SNS topic has a Lambda subscriber, and a synthetic test alert moved from queued to delivery-unknown using an intentionally invalid test subscription. This verifies the queue and relay processing path. A real Android or desktop push receipt still requires a device to grant notification permission and receive the test alert.
-
-Staging is running on an active AWS Free account plan. AWS automatically expires the Free plan after six months or when its credits run out. Keep the account on the Free plan and monitor the remaining credits in the AWS Billing and Cost Management console. See [AWS Free plan details](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html).
-
-The multi-device notification update passed all 48 tests. A deployed synthetic-watch check migrated a legacy desktop subscription, registered a second mobile device, targeted a test alert exclusively to the mobile device, and disabled it without removing the desktop registration. The test used intentionally invalid push endpoints to avoid sending to a real person. Actual Android receipt is verified separately using **Send test alert to this device**.
-
-## Three-minute judging demo
-
-- **0:00–0:25 — Problem.** Winter delays can cause passengers to miss a second train. Fog Mode checks both trains and calculates the transfer margin, including the passenger's walking time and safety allowance.
-- **0:25–1:15 — Live journey.** Sign in and check a real connection. An example verified on December 19 was train 15205 (Chitrakoot Express) to train 14217 (Unchahar Express), both originating December 19, changing at Kanpur Central (CNB) for Chandigarh (CDG). With 10 minutes walking and a five-minute safety allowance, RailRadar estimated arrival at 19:03 and departure at 19:42, leaving 24 minutes spare. Refresh the live result before demonstrating because these timings change.
-- **1:15–1:45 — Decision.** Show how increasing the passenger's required transfer time reduces the margin. If a risky connection has a reachable replacement, show its train, departure time and station. A delayed second train can give the passenger more time. Stale observations are shown as uncertain.
-- **1:45–2:25 — Mobile alert.** Save the live journey, enable alerts on Android and send a test to that device. The notification contains the actual saved journey's train numbers, transfer station, timing, margin and a verified provisional backup when available. The test is marked explicitly. If live conditions remain stable, explain that a real risk alert is sent only when the decision changes.
-- **2:25–3:00 — Architecture.** EventBridge schedules checks, Lambda evaluates both train updates and forecast weather, DynamoDB stores a private watch and deduplicates alerts, and SNS routes alert events to the Web Push relay. Explain that the backend uses real evidence and Gemini can recommend eligible routes, with no invented fog delay penalty.
+> [!NOTE]
+> Staging runs on an AWS Free plan (expires after 6 months or when credits are exhausted). Monitor remaining credits in the AWS Billing and Cost Management console. See [AWS Free plan details](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html).
