@@ -13,6 +13,17 @@ Parameters:
   PushSecret:
     Type: String
     Description: ARN of the existing Web Push configuration secret
+  GeminiSecret:
+    Type: String
+    Default: ''
+    Description: Optional ARN of the Gemini API key secret for Travel Guide
+  GeminiModel:
+    Type: String
+    Default: gemini-3.5-flash-lite
+    Description: Gemini model ID available on the Google project free tier
+
+Conditions:
+  GeminiEnabled: !Not [!Equals [!Ref GeminiSecret, '']]
 
 Resources:
   DemoTable:
@@ -144,6 +155,9 @@ Resources:
           WATCH_TABLE_NAME: !Ref WatchTable
           RAILRADAR_SECRET_ID: !Ref RailRadarSecret
           PUSH_SECRET_ID: !Ref PushSecret
+          GEMINI_SECRET_ID: !Ref GeminiSecret
+          GEMINI_MODEL: !Ref GeminiModel
+          GEMINI_API_KEY: ''
           DYNAMODB_ENDPOINT: ''
           RAILRADAR_API_KEY: ''
           VAPID_CONFIG: ''
@@ -161,6 +175,12 @@ Resources:
             - Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource: [!Ref RailRadarSecret, !Ref PushSecret]
+            - !If
+              - GeminiEnabled
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GeminiSecret
+              - !Ref AWS::NoValue
       Events:
         LiveOperations:
           Type: HttpApi

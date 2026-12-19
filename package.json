@@ -8,7 +8,7 @@
     "dev:sam": "vite --mode sam",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx --test backend/engine.test.ts backend/rescue.test.ts backend/guardian.test.ts",
+    "test": "tsx --test backend/engine.test.ts backend/rescue.test.ts backend/guardian.test.ts backend/weather.test.ts",
     "build:backend": "tsc -p backend/tsconfig.json"
   },
   "dependencies": {

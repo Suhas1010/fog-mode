@@ -30,3 +30,15 @@ export async function vapid() {
   if (!pushConfig) pushConfig=JSON.parse(local ? process.env.VAPID_CONFIG : await getSecret(process.env.PUSH_SECRET_ID));
   return pushConfig;
 }
+
+let geminiKey: string | null | undefined;
+export async function geminiConfig() {
+  if(geminiKey===undefined) {
+    const id=process.env.GEMINI_SECRET_ID;
+    try {
+      const secret=local && process.env.GEMINI_API_KEY ? process.env.GEMINI_API_KEY : id ? await getSecret(id) : null;
+      geminiKey=secret?.trim()||null;
+    } catch { return null; }
+  }
+  return geminiKey ? {key:geminiKey,model:process.env.GEMINI_MODEL||'gemini-3.5-flash-lite'} : null;
+}
