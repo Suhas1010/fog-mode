@@ -24,13 +24,37 @@ function bestAlternative(result) {
 
 function alternativeMessage(result) {
   const next=bestAlternative(result);
-  if(!next) return 'Open Fog Mode to check updated recovery options.';
+  if(!next) return 'No reachable backup is verified yet.';
   const train=next.number??next.serviceId;
   const station=next.origin??next.stationName;
   const departure=Date.parse(next.departure);
-  if(!train||!station||!Number.isFinite(departure)) return 'Open Fog Mode to check updated recovery options.';
+  if(!train||!station||!Number.isFinite(departure)) return 'No reachable backup is verified yet.';
   const time=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false,day:'numeric',month:'short'}).format(departure);
-  return `Provisional alternative: train ${train} from ${station}, ${time} IST. Confirm running and seat availability.`;
+  return `Provisional alternative: train ${train} from ${station}, ${time} IST. Ticket availability unknown.`;
+}
+
+const alertTime=value=>Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):null;
+const trainNumber=(result,leg)=>result?.request?.[`${leg}Number`]??result?.[`${leg}Id`]?.split('@')[0]??(leg==='incoming'?'First train':'Next train');
+
+export function journeyAlertText(result, type:string) {
+  const first=trainNumber(result,'incoming'), next=trainNumber(result,'onward');
+  const station=result?.interchangeName??result?.request?.interchange??bestAlternative(result)?.origin??'interchange';
+  const incoming=alertTime(result?.incomingEstimatedArrival??result?.incomingEta);
+  const onward=alertTime(result?.onwardEstimatedDeparture??result?.onwardDeparture??result?.onwardScheduledDeparture);
+  const required=result?.requiredTransferMinutes??(Number.isFinite(result?.transferMinutes)?result.transferMinutes+(result.safetyBufferMinutes??0):null);
+  const margin=result?.conservativeMarginMinutes??result?.marginMinutes;
+  const marginText=Number.isFinite(margin)?`${margin<0?Math.ceil(-margin):Math.floor(margin)} min ${margin<0?'short':'spare'}`:null;
+  const timings=`${station}: ${first} ${incoming?`ETA ${incoming}${result?.incomingFresh===false?' (last estimate)':''}`:'arrival unknown'}; ${next} ${onward?`${result?.onwardFresh===false?'last known ':''}${result?.onwardEstimatedDeparture?'dep estimate':'dep'} ${onward}`:'departure unknown'} IST.${required!=null?` Transfer needs ${required} min.`:''}`;
+  if(type==='connection_uncertain'||['unknown','uncertain','check_departure'].includes(result?.status)) {
+    const missing=[result?.incomingFresh===false?first:null,result?.onwardFresh===false?next:null].filter(Boolean).join(' and ');
+    return {title:`${next}: timing unconfirmed`,message:`${timings} ${missing?`Live update unavailable for ${missing}. `:''}Do not rely on extra delay time. ${alternativeMessage(result)}`};
+  }
+  if(type==='connection_cancelled'||result?.status==='cancelled') return {title:`${station}: train cancelled`,message:`${first} → ${next}: provider confirms a cancellation. ${alternativeMessage(result)}`};
+  if(type==='connection_departed'||result?.status==='departed') return {title:`${next} has departed`,message:`${station}: ${next} reported departed. If you have not boarded, ${alternativeMessage(result)}`};
+  if(type==='early_escape') return {title:`Earlier change for ${next}`,message:`${timings} ${alternativeMessage(result)}`};
+  if(type==='platform_change') return {title:`${next} platform ${result?.onwardPlatform}`,message:`${station}: onward platform changed to ${result?.onwardPlatform}. ${timings}`};
+  if(type==='recovered'||type==='more_time_to_connect') return {title:marginText?`${next}: ${marginText}`:'More time to connect',message:`${timings} ${marginText?`Estimated margin: ${marginText}. `:''}Both timings are current; proceed toward your platform.`};
+  return {title:marginText?`${next}: ${marginText}`:`${next}: connection ${result?.status==='spare'?'reachable':'at risk'}`,message:`${timings} ${marginText?`Margin: ${marginText}. `:''}${result?.status==='spare'?'Continue to your planned platform.':alternativeMessage(result)}`};
 }
 
 export function detectWatchTransition(watch, result, now = new Date().toISOString()) {
@@ -62,30 +86,30 @@ export function detectWatchTransition(watch, result, now = new Date().toISOStrin
     riskEpisode=riskEpisode??randomUUID();
     context.lastRiskLevel=riskLevel;
     context.lastEarlyEscapeKey=earlyKey;
-    const warning={tight:['connection_tight','Connection becoming tight'],risk:['connection_risk','Connection at risk'],cancelled:['connection_cancelled','Train cancellation confirmed'],departed:['connection_departed','Connection departure confirmed']}[riskLevel];
-    alert={type:warning[0],title:warning[1],message:`${riskLevel==='cancelled'?'RailRadar confirms a cancellation.':riskLevel==='departed'?'RailRadar confirms the connecting train has departed. If you have not boarded, check alternatives.':'Your transfer may be difficult.'} ${alternativeMessage(result)}`};
+    const type={tight:'connection_tight',risk:'connection_risk',cancelled:'connection_cancelled',departed:'connection_departed'}[riskLevel];
+    alert={type,...journeyAlertText(result,type)};
   } else if (riskEpisode&&riskLevel&&earlyKey&&earlyKey!==context.lastEarlyEscapeKey) {
     context.lastEarlyEscapeKey=earlyKey;
-    alert={type:'early_escape',title:'Earlier change found',message:`A reachable alternative may be available before the planned interchange. ${alternativeMessage(result)}`};
+    alert={type:'early_escape',...journeyAlertText(result,'early_escape')};
   } else if((!fresh||result.status==='check_departure')&&['unknown','uncertain','check_departure'].includes(result.status)&&nearTransfer(result,now)&&!context.uncertaintyAlerted) {
     context.uncertaintyAlerted=true;
-    alert={type:'connection_uncertain',title:'Connection status uncertain',message:'Recent running information is unavailable close to the transfer. Check station boards and live status before changing trains.'};
+    alert={type:'connection_uncertain',...journeyAlertText(result,'connection_uncertain')};
   } else if (riskEpisode && recoveryStreak >= 2) {
     riskEpisode=null;
     context.lastRiskLevel=null;
     context.lastEarlyEscapeKey=null;
-    alert={type:'recovered',title:'Connection recovered',message:'The original connection has a fresh, improved transfer margin.'};
+    alert={type:'recovered',...journeyAlertText(result,'recovered')};
   } else if(fresh&&distinct&&nearTransfer(result,now)&&context.lastMoreTimeEpisode!==(riskEpisode??'initial')) {
     const previousMargin=old?.conservativeMarginMinutes??old?.marginMinutes;
     const currentMargin=result.conservativeMarginMinutes??result.marginMinutes;
     const departureGain=(Date.parse(result.onwardEstimatedDeparture)-Date.parse(old?.onwardEstimatedDeparture))/MINUTE;
     if(Number.isFinite(previousMargin)&&Number.isFinite(currentMargin)&&departureGain>=10&&currentMargin-previousMargin>=10) {
       context.lastMoreTimeEpisode=riskEpisode??'initial';
-      alert={type:'more_time_to_connect',title:'More time to connect',message:`A new onward delay adds about ${Math.floor(currentMargin-previousMargin)} minutes to your estimated transfer margin. Check running updates before boarding.`};
+      alert={type:'more_time_to_connect',...journeyAlertText(result,'more_time_to_connect'),message:`Onward delay adds ${Math.floor(currentMargin-previousMargin)} minutes. ${journeyAlertText(result,'more_time_to_connect').message}`};
     }
   }
   if (!alert && fresh && nearTransfer(result,now) && result.onwardPlatform && (context.lastPlatform??old?.onwardPlatform) && (context.lastPlatform??old?.onwardPlatform) !== result.onwardPlatform) {
-    alert={type:'platform_change',title:'Onward platform changed',message:`Your onward train is reported at platform ${result.onwardPlatform}. Confirm it on the station boards.`};
+    alert={type:'platform_change',...journeyAlertText(result,'platform_change')};
   }
   if(fresh&&result.onwardPlatform) context.lastPlatform=result.onwardPlatform;
   if (alert) alert={...alert,id:randomUUID(),createdAt:now,deliveryStatus:'pending',simulated:Boolean(result.simulated)};

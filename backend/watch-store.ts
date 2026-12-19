@@ -3,7 +3,7 @@ import { GetCommand, DeleteCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { db, railRadar } from './config.js';
 import { evaluate, InputError } from './engine.js';
 import { findLiveRescue } from './rescue.js';
-import { detectWatchTransition, watchTiming } from './guardian.js';
+import { detectWatchTransition, watchTiming, journeyAlertText } from './guardian.js';
 import { getWatch, saveWatch, retryPendingAlerts, suppressObsoleteAlerts, registeredSubscriptions, changeDeviceSubscription, normalizeDeviceId } from './notification.js';
 export { getWatch, retryPendingAlerts } from './notification.js';
 
@@ -91,10 +91,12 @@ export async function removeWatch(ownerId) {
 }
 
 export async function sendTestPush(ownerId,deviceId=normalizeDeviceId(undefined)) {
-  const alert={id:randomUUID(),type:'test',targetDeviceId:deviceId,title:'Fog Mode is connected',message:'Travel Guardian notifications are ready.',simulated:false,createdAt:new Date().toISOString(),deliveryStatus:'pending'};
+  const alertId=randomUUID();
   for(let attempt=0;attempt<5;attempt++) {
     const watch=await getWatch(ownerId);
     if(!registeredSubscriptions(watch).some(device=>device.deviceId===deviceId)) throw new InputError('Enable notifications on this device first.');
+    const preview=journeyAlertText(watch.result,'test');
+    const alert={id:alertId,type:'test',targetDeviceId:deviceId,title:`Test · ${preview.title}`,message:preview.message,simulated:Boolean(watch.result?.simulated),createdAt:new Date().toISOString(),deliveryStatus:'pending'};
     try {
       await saveWatch({...watch,alerts:[alert,...(watch.alerts??[])].slice(0,20),revision:randomUUID()},watch.revision);
       return {watch:await retryPendingAlerts(ownerId),alertId:alert.id};
