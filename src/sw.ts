@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-export {};
+import {alertPreview} from './alertPreview';
 declare const self: ServiceWorkerGlobalScope;
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener('push', event => {
   if (data.tag) url.searchParams.set('alert', data.tag);
   event.waitUntil(Promise.all([
     self.registration.showNotification(title, {
-      body, tag: data.tag ?? 'fog-mode', icon: '/icon-192.png', badge: '/icon-192.png',
+      body: alertPreview(title,body), tag: data.tag ?? 'fog-mode', icon: '/icon-192.png', badge: '/icon-192.png',
       data: {url: url.href}
     }),
     self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(windows => {

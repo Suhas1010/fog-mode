@@ -59,3 +59,16 @@
   .journey-alert-screen h1 {font-size:1.65rem}
   .journey-alert-screen p {font-size:1rem}
 }
+
+.journey-alert-screen details {margin:.6rem 0;font-size:.95rem}
+.journey-alert-screen details summary {cursor:pointer;color:#285f62;font-weight:600}
+@media (max-width:640px) {
+  .journey-alert-screen[open] {padding:.8rem 1rem}
+  .journey-alert-screen h1 {font-size:1.25rem;margin:0 0 .3rem}
+  .journey-alert-screen p {margin:.25rem 0;line-height:1.35}
+  .journey-alert-screen article {display:grid;grid-template-columns:1fr auto;align-items:start;gap:.2rem .5rem}
+  .journey-alert-screen h1,.journey-alert-screen #journey-alert-body {grid-column:1/-1}
+  .journey-alert-screen details {grid-column:1;margin:.3rem 0}
+  .journey-alert-screen details[open] {grid-column:1/-1}
+  .journey-alert-screen button {margin:0;justify-self:end;grid-column:2;padding:.3rem .6rem}
+}
