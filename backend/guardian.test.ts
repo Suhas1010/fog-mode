@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {detectWatchTransition, validatePushSubscription, journeyAlertText} from './guardian.js';
+import {detectWatchTransition, validatePushSubscription, journeyAlertText, testJourneyAlert} from './guardian.js';
 
 const now='2026-12-19T17:40:00+05:30';
 
@@ -94,4 +94,13 @@ test('push subscription rejects arbitrary or non-HTTPS destinations',()=>{
   assert.equal(validatePushSubscription({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys}),true);
   assert.equal(validatePushSubscription({endpoint:'http://localhost/internal',keys}),false);
   assert.equal(validatePushSubscription({endpoint:'https://fcm.googleapis.com.attacker.example/a',keys}),false);
+});
+
+test('an old saved journey never sends its spare minutes as a current phone test',()=>{
+  const saved={status:'spare',incomingFresh:true,onwardFresh:true,observedAt:now,onwardObservedAt:now,marginMinutes:24,request:{onwardNumber:'14217'},onwardScheduledDeparture:'2026-12-19T19:42:00+05:30'};
+  assert.match(testJourneyAlert(saved,Date.parse(now)).title,/24 min spare/);
+  const expired=testJourneyAlert(saved,Date.parse(now)+16*60000);
+  assert.match(expired.title,/14217: timing unconfirmed/);
+  assert.match(expired.message,/scheduled dep 19:42/);
+  assert.doesNotMatch(expired.message,/24 min spare/);
 });

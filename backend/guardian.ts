@@ -36,6 +36,15 @@ function alternativeMessage(result) {
 const alertTime=value=>Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):null;
 const trainNumber=(result,leg)=>result?.request?.[`${leg}Number`]??result?.[`${leg}Id`]?.split('@')[0]??(leg==='incoming'?'First train':'Next train');
 
+export function testJourneyAlert(result, now=Date.now()) {
+  if(result.simulated || ['departed','cancelled'].includes(result.status)) return journeyAlertText(result,'test');
+  const recent=(observedAt,previouslyFresh)=>previouslyFresh===true && freshAge((now-Date.parse(observedAt))/MINUTE);
+  const incomingFresh=recent(result.observedAt,result.incomingFresh);
+  const onwardFresh=recent(result.onwardObservedAt,result.onwardFresh);
+  if(incomingFresh && onwardFresh) return journeyAlertText(result,'test');
+  return journeyAlertText({...result,status:'uncertain',incomingFresh,onwardFresh,alternatives:[],backup:null},'test');
+}
+
 export function journeyAlertText(result, type:string) {
   const first=trainNumber(result,'incoming'), next=trainNumber(result,'onward');
   const station=result?.interchangeName??result?.request?.interchange??bestAlternative(result)?.origin??'interchange';
@@ -44,7 +53,7 @@ export function journeyAlertText(result, type:string) {
   const required=result?.requiredTransferMinutes??(Number.isFinite(result?.transferMinutes)?result.transferMinutes+(result.safetyBufferMinutes??0):null);
   const margin=result?.conservativeMarginMinutes??result?.marginMinutes;
   const marginText=Number.isFinite(margin)?`${margin<0?Math.ceil(-margin):Math.floor(margin)} min ${margin<0?'short':'spare'}`:null;
-  const timings=`${station}: ${first} ${incoming?`ETA ${incoming}${result?.incomingFresh===false?' (last estimate)':''}`:'arrival unknown'}; ${next} ${onward?`${result?.onwardFresh===false?'last known ':''}${result?.onwardEstimatedDeparture?'dep estimate':'dep'} ${onward}`:'departure unknown'} IST.${required!=null?` Transfer needs ${required} min.`:''}`;
+  const timings=`${station}: ${first} ${incoming?`ETA ${incoming}${result?.incomingFresh===false?' (last estimate)':''}`:'arrival unknown'}; ${next} ${onward?`${result?.onwardFresh===false?'last known ':''}${result?.onwardEstimatedDeparture?'dep estimate':result?.onwardScheduledDeparture?'scheduled dep':'dep'} ${onward}`:'departure unknown'} IST.${required!=null?` Transfer needs ${required} min.`:''}`;
   if(type==='connection_uncertain'||['unknown','uncertain','check_departure'].includes(result?.status)) {
     const missing=[result?.incomingFresh===false?first:null,result?.onwardFresh===false?next:null].filter(Boolean).join(' and ');
     return {title:`${next}: timing unconfirmed`,message:`${timings} ${missing?`Live update unavailable for ${missing}. `:''}Do not rely on extra delay time. ${alternativeMessage(result)}`};
