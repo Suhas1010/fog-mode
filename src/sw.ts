@@ -24,6 +24,14 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
+    if(event.notification.data?.sample===true) {
+      const sampleUrl=new URL('/?demo=tour',self.location.origin);
+      const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+      const openSample=windows.find(client=>client.url===sampleUrl.href);
+      if(openSample) await openSample.focus();
+      else await self.clients.openWindow(sampleUrl.href);
+      return;
+    }
     const url = new URL('/?watch=1', self.location.origin);
     if (event.notification.tag) url.searchParams.set('alert', event.notification.tag);
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});

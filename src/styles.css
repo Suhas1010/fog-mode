@@ -48,3 +48,14 @@
 .tour-entry {display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
 .tour-entry a {display:inline-block;padding:.75rem 1rem;border-radius:8px;background:white;color:#174d51;font-weight:700}
 .journey-route-fields {border:0;padding:0;margin:0;min-width:0}
+
+@media (max-width: 640px) {
+  .journey-alert-screen[open] {
+    inset: max(.6rem, env(safe-area-inset-top)) .6rem auto;
+    width: auto; height: auto; max-height: 85dvh; padding: 1.15rem;
+    border: 1px solid #adc8c2; border-top: 4px solid #285f62;
+    border-radius: 14px; box-shadow: 0 8px 30px #17383438;
+  }
+  .journey-alert-screen h1 {font-size:1.65rem}
+  .journey-alert-screen p {font-size:1rem}
+}
