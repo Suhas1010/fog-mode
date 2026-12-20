@@ -1,3 +1,4 @@
+import JourneyAlert, {type AlertDetail} from './JourneyAlert';
 import {useEffect,useState} from 'react';
 import {guardianRequest} from './api';
 import GuidePlanner,{type RouteSelection,type ProtectedSelection} from './GuidePlanner';
@@ -96,13 +97,26 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
     return ()=>clearInterval(timer);
   },[signedIn]);
 
-  const openedFromAlert = new URLSearchParams(window.location.search).get('watch') === '1';
-  const hasSavedWatch = Boolean(watch);
+  const [detail,setDetail]=useState<AlertDetail|null>(null);
   useEffect(()=>{
-    if(openedFromAlert && signedIn && hasSavedWatch) {
-      document.getElementById('mobile-alerts')?.scrollIntoView({block:'start'});
+    if(!signedIn || !('serviceWorker' in navigator)) return;
+    function showPush(event:MessageEvent) {
+      const data=event.data;
+      if(data?.type==='journey-alert' && typeof data.title==='string' && typeof data.body==='string')
+        setDetail({title:data.title,body:data.body});
     }
-  },[openedFromAlert,signedIn,hasSavedWatch]);
+    navigator.serviceWorker.addEventListener('message',showPush);
+    return ()=>navigator.serviceWorker.removeEventListener('message',showPush);
+  },[signedIn]);
+
+  useEffect(()=>{
+    const query=new URLSearchParams(location.search);
+    if(query.get('watch')!=='1' || !signedIn || !watch) return;
+    const selected=watch.alerts?.find(item=>item.id===query.get('alert'));
+    if(selected) setDetail({title:(selected.simulated?'Demo · ':'')+selected.title,body:selected.message});
+    else document.getElementById('mobile-alerts')?.scrollIntoView({block:'start'});
+    window.history.replaceState(null,'','/');
+  },[signedIn,watch]);
 
   function update<K extends keyof Journey>(key:K,value:Journey[K]) {setJourney(old=>({...old,[key]:value}));}
   function setTransfer(walk:number,safety:number){setWalkMinutes(walk);setSafetyBuffer(safety);setJourney(previous=>({...previous,transferMinutes:walk,safetyBufferMinutes:safety}));}
@@ -125,7 +139,7 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
     setPlannerMode('connection');
     document.getElementById('journey-planner')?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }
-  return <><header className="guardian-header"><div className="brand"><div className="logo" aria-hidden="true">≋</div><div>fog<span>mode.</span><small>INDIAN RAIL TRAVEL</small></div></div><nav className="mode-nav">{signedIn&&!import.meta.env.DEV&&<button onClick={signOut}>Sign out</button>}</nav></header>
+  return <>{signedIn&&detail&&<JourneyAlert detail={detail} onDismiss={()=>setDetail(null)}/>}<header className="guardian-header"><div className="brand"><div className="logo" aria-hidden="true">≋</div><div>fog<span>mode.</span><small>INDIAN RAIL TRAVEL</small></div></div><nav className="mode-nav">{signedIn&&!import.meta.env.DEV&&<button onClick={signOut}>Sign out</button>}</nav></header>
     <main className="guardian-home">
     <section className="connection-intro">
       <div><h1>Will I catch my next train?</h1><p>Enter your two trains. Fog Mode checks their latest times, calculates how long you have to change, and finds another train if you're at risk of missing your connection.</p></div>
@@ -158,7 +172,7 @@ export default function TravelGuardian({onReplay}:{onReplay:()=>void}) {
       <p className="phone-tip">Open Fog Mode on the phone you’ll carry. Each device needs its own notification permission.</p><details className="alert-rules"><summary>When will I get an alert?</summary><ul><li>A fresh update indicates your connection may be missed, has departed or been cancelled.</li><li>The margin becomes tight across repeated fresh updates or within 45 minutes of your transfer.</li><li>Live data becomes uncertain near your transfer (within 45 minutes).</li><li>A better early-change option appears during a connection risk episode.</li><li>Two fresh updates show the connection has recovered, or the onward platform changes.</li></ul><small>Updates depend on RailRadar availability and automatic check times. Enable push on your phone to receive alerts.</small></details>{watch?<><p>{watch.mode==='demo'?'Private simulated watch':watch.activeKey==='active'?'Background monitoring active':'Monitoring paused'}</p>{watch.mode==='live'&&<p className="muted"> {watch.activeKey==='active'&&<>Next check {time(new Date(watch.nextCheckAt*1000).toISOString())}. </>}Latest result: {statusText(watch.result?.status)}.</p>}{watch.mode==='demo'&&<p className='muted'>Scenario result: {statusText(watch.result?.status)}</p>}{watch.lastError&&<p className="muted">{watch.lastError}</p>}<p className="device-status"><strong>{watch.notificationsEnabled?'Alerts enabled on this device':'Alerts are off on this device'}</strong>{typeof watch.registeredDeviceCount==='number'&&<small>{watch.registeredDeviceCount} registered {watch.registeredDeviceCount===1?'device':'devices'} for this watch</small>}</p>
       <p className="muted">{watch.notificationsEnabled?"Send a test to preview your saved journey on this device. Expand the alert in your notification shade to read the details.":"Tap Enable alerts on this device and choose Allow when prompted."}</p><div className="guardian-actions phone-actions">{watch.mode==='live'&&<button disabled={busy} onClick={()=>action(async()=>{const data=await guardianRequest('/watch/pause','POST',{paused:watch.activeKey==='active',deviceId});setWatch(data.watch);})}>{watch.activeKey==='active'?'Pause watch':'Resume watch'}</button>}<button className={watch.notificationsEnabled?undefined:"primary-action"} disabled={busy} onClick={()=>action(async()=>{const subscription=await enableDevice(publicKey);const data=await guardianRequest('/watch/push','POST',{deviceId,subscription});setWatch(data.watch);setMessage('Alerts enabled on this device. Use Send test alert to check delivery.');})}>{watch.notificationsEnabled?'Reconnect this device':'Enable alerts on this device'}</button>{watch.notificationsEnabled&&<button className="primary-action" disabled={busy} onClick={()=>action(async()=>{const data=await guardianRequest('/watch/push/test','POST',{deviceId});if(data.watch)setWatch(data.watch);setMessage(deliveryText(data.deliveryStatus)+'. Expand the newest Fog Mode notification on this device to compare it with Alert history.');})}>Send test alert to this device</button>}{watch.notificationsEnabled&&<button disabled={busy} onClick={()=>action(async()=>{const registration=await navigator.serviceWorker?.getRegistration('/');await (await registration?.pushManager.getSubscription())?.unsubscribe();const data=await guardianRequest('/watch/push','POST',{deviceId,subscription:null});setWatch(data.watch);setMessage('Alerts disabled on this device.');})}>Disable alerts on this device</button>}<button disabled={busy} onClick={()=>action(async()=>{await guardianRequest('/watch','DELETE');setWatch(null);})}>Remove watch</button></div>
       {watch.mode==='demo'&&<div className="guardian-actions"><button disabled={busy} onClick={()=>action(async()=>{const data=await guardianRequest('/watch/demo/advance','POST',{scenario:'fog',deviceId});setWatch(data.watch);})}>Simulate delay risk</button><button disabled={busy} onClick={()=>action(async()=>{const data=await guardianRequest('/watch/demo/advance','POST',{scenario:'recovery',deviceId});setWatch(data.watch);})}>Simulate recovery</button></div>}
-      {watch.alerts?.length>0&&<div className="alert-history"><h3>Alert history</h3><button disabled={busy} onClick={()=>action(()=>refreshWatch())}>Refresh delivery status</button>{watch.alerts.map(alert=><div className="report" key={alert.id}><div><strong>{alert.simulated?'Demo · ':''}{alert.title}</strong><span>{alert.message}</span></div><div><strong>{time(alert.createdAt)}</strong><span>{deliveryText(alert.deviceDeliveryStatus??alert.deliveryStatus)}</span></div></div>)}</div>}</>:<p className="muted">Save a real journey to receive alerts, even when the app is closed. You can also rehearse a simulated delay and test push without travelling.</p>}
+      {watch.alerts?.length>0&&<div className="alert-history"><h3>Alert history</h3><button disabled={busy} onClick={()=>action(()=>refreshWatch())}>Refresh delivery status</button>{watch.alerts.map(alert=><div className="report" key={alert.id}><div><strong>{alert.simulated?'Demo · ':''}{alert.title}</strong><span>{alert.message}</span><button onClick={()=>setDetail({title:(alert.simulated?'Demo · ':'')+alert.title,body:alert.message})}>Read full alert</button></div><div><strong>{time(alert.createdAt)}</strong><span>{deliveryText(alert.deviceDeliveryStatus??alert.deliveryStatus)}</span></div></div>)}</div>}</>:<p className="muted">Save a real journey to receive alerts, even when the app is closed. You can also rehearse a simulated delay and test push without travelling.</p>}
       {!watch&&<details className="notification-rehearsal"><summary>Test mobile alerts with a practice connection</summary><button disabled={busy} onClick={()=>action(async()=>{const data=await guardianRequest('/watch/demo','POST',{incomingId:'FM101',onwardId:'FM202',transferMinutes:10,safetyBufferMinutes:5,deviceId});setWatch(data.watch);})}>Try a private notification rehearsal</button></details>}<details className="install-note"><summary>{installed?'Fog Mode is installed':'Phone setup and troubleshooting'}</summary><p>Install on your phone, enable notifications and receive alerts even while the app is closed. Android: open this page in Chrome, tap the three-dot menu, choose Add to Home screen or Install app, then open Fog Mode from your home screen. Tap Enable alerts on this device, then Send test alert to this device. For Android, if alerts are blocked, open phone Settings → Apps → Chrome → Notifications and allow notifications, then allow this site's notifications in Chrome. iPhone: use Safari’s Share menu and Add to Home Screen.</p>{installPrompt&&<button onClick={()=>action(async()=>{await installPrompt.prompt();const choice=await installPrompt.userChoice;if(choice.outcome==='accepted')setInstalled(true);setInstallPrompt(null);})}>Install Fog Mode</button>}</details></section>
     </div></div>}</section></>}
     <footer><span>Fog Mode · Winter Hacks 2026</span><span>RailRadar estimates · Confirm tickets and platforms before boarding.</span></footer></main></>;

@@ -32,3 +32,15 @@
 .alerts-heading{display:flex;align-items:center;gap:15px}.alerts-heading p{margin:5px 0;color:#50676d;line-height:1.5}.alerts-heading .phone-symbol{transform:scale(.82);transform-origin:center}
 .watched-route{margin:16px 0;padding:14px 17px;background:#173f45;color:white;border-radius:12px;display:grid;gap:3px}.watched-route strong{font-size:24px;letter-spacing:.02em}.watched-route small,.watched-route span{color:#dfefea;font-size:13px}
 .phone-tip{font-size:14px;color:#425965}.phone-actions .primary-action{order:-1}.install-note summary{font-weight:700;cursor:pointer}.guardian-home #connection-decision:focus-visible{outline:3px solid #368076;outline-offset:3px}
+
+.journey-alert-screen[open] {
+  position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%;
+  max-width: none; max-height: none; margin: 0; padding: clamp(20px, 6vw, 80px);
+  border: 0; overflow: auto; color: #142d35; background: #edf4f2;
+  display: flex;
+}
+.journey-alert-screen article {width: min(100%, 46rem); margin: auto; overflow-wrap: anywhere;}
+.journey-alert-screen small {font-weight: 700; color: #285f62;}
+.journey-alert-screen h1 {font-size: clamp(2.2rem, 6vw, 4.8rem); line-height: 1.05; margin: .45em 0;}
+.journey-alert-screen p {font-size: clamp(1.1rem, 2.1vw, 1.55rem); line-height: 1.55; white-space: pre-line;}
+.journey-alert-screen button {margin-top: 1rem;}

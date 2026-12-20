@@ -20,7 +20,8 @@ export async function signIn() {
   const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
   const state=base64url(crypto.getRandomValues(new Uint8Array(24)));
   const challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
-  sessionStorage.setItem(pkceKey,JSON.stringify({state,verifier}));
+  const returnTo = location.search.startsWith('?watch=1') ? '/'+location.search : '/';
+  sessionStorage.setItem(pkceKey,JSON.stringify({state,verifier,returnTo}));
   location.assign(`${domain}/oauth2/authorize?${new URLSearchParams({client_id:clientId,response_type:'code',scope:'openid email',redirect_uri:redirect(),code_challenge_method:'S256',code_challenge:challenge,state})}`);
 }
 
@@ -35,7 +36,7 @@ export async function finishSignIn() {
   if(!response.ok||!data.access_token) throw new Error('Sign-in was unsuccessful.');
   sessionStorage.setItem(tokenKey,JSON.stringify({...data,expiresAt:Date.now()+data.expires_in*1000}));
   sessionStorage.removeItem(pkceKey);
-  history.replaceState(null,'','/');
+  history.replaceState(null,'',stored.returnTo?.startsWith('/?watch=1') ? stored.returnTo : '/');
   return true;
 }
 
