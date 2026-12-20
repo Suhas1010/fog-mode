@@ -1,4 +1,3 @@
-import RecordingDemo from './RecordingDemo';
 import React, {useEffect, useState} from 'react';
 import fixture from '../data/winter-demo.json';
 import {evaluateJourney, evaluationMode} from './api';
@@ -72,6 +71,6 @@ function Replay({onLive}:{onLive:()=>void}) {
 
 export default function App() {
   const [live,setLive]=useState(!new URLSearchParams(location.search).has('demo'));
-  if(new URLSearchParams(location.search).get('demo')==='tour') return <RecordingDemo/>;
-  return live?<TravelGuardian onReplay={()=>setLive(false)}/>:<Replay onLive={()=>{history.replaceState(null,'','/');setLive(true);}}/>;
+  if(new URLSearchParams(location.search).get('demo')==='tour') return <TravelGuardian sample/>;
+  return live?<TravelGuardian/>:<Replay onLive={()=>{history.replaceState(null,'','/');setLive(true);}}/>;
 }
